@@ -12,7 +12,7 @@ env:
   factorio_username: ${{ secrets.FACTORIO_USERNAME }}
   FSM_MODPACK_DIR: 'dev_pack'
   FSM_DIR: '../'
-  FSM_CONF: '../../conf.json.example'
+  FSM_CONF: '../../conf.json'
 jobs:
   test-npm:
     strategy:
@@ -22,12 +22,14 @@ jobs:
     steps:
       - uses: actions/checkout@v2
       - uses: actions/setup-node@v2
+        with:
+          node-version: '22'
       - run: make app/bundle
   test-go:
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest]
-        go: ['1.18', '1.20', '1']
+        go: ['1.26']
     runs-on: ${{ matrix.os }}
     name: test-go ${{ matrix.go }} (${{ matrix.os }})
     steps:
@@ -36,6 +38,10 @@ jobs:
         uses: actions/setup-go@v2
         with:
           go-version: ${{ matrix.go }}
+      # tests save generated secrets into their config: never use the tracked example directly
+      - name: Create test config from example
+        shell: bash
+        run: cp conf.json.example conf.json
       - if: contains(matrix.os, 'ubuntu')
         run: |
           cd src
@@ -56,8 +62,32 @@ jobs:
             echo "run only short tests"
             go test ./... -v "-test.short"
           }
+  test-docker-entrypoint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v2
+      - name: Install jq
+        run: sudo apt-get install -y jq
+      - name: Unit tests for docker/entrypoint.sh and the image definition
+        run: bash docker/tests/entrypoint_test.sh
+  test-docker-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v2
+      - uses: actions/setup-node@v2
+        with:
+          node-version: '22'
+      - name: Setup go
+        uses: actions/setup-go@v2
+        with:
+          go-version: '1.26'
+      - run: make build; cp build/factorio-server-manager-linux.zip docker/factorio-server-manager-linux.zip
+      - name: Build image
+        run: docker build -f docker/Dockerfile-local -t fsm-smoke:ci docker/
+      - name: Container smoke test (persistence, TZ, PUID/PGID, volume warning)
+        run: bash docker/tests/smoke.sh fsm-smoke:ci
   docker-push:
-    needs:  [test-npm, test-go]
+    needs:  [test-npm, test-go, test-docker-entrypoint]
     runs-on: ubuntu-latest
     if: github.event_name == 'push' && github.ref != 'refs/heads/master'
     steps:
@@ -65,8 +95,10 @@ jobs:
       - uses: rlespinasse/github-slug-action@v3.x
       - uses: actions/setup-node@v2
         with:
-          node-version: '16'
+          node-version: '22'
       - uses: actions/setup-go@v2
+        with:
+          go-version: '1.26'
       - uses: docker/setup-buildx-action@v1
       - name: Login to dockerhub
         uses: docker/login-action@v1

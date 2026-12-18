@@ -17,9 +17,14 @@ const mods = {
         const response = await client.post('/api/mods/update', {modName, downloadUrl, fileName})
         return response.data;
     },
-    upload: async file => {
+    updateAll: async mods => {
+        const response = await client.post('/api/mods/update/all', mods.map(({modName, downloadUrl, fileName}) => ({modName, downloadUrl, fileName})))
+        return response.data;
+    },
+    // accepts one file or a list of files; the answer has one entry per file in `results`
+    upload: async files => {
         let formData = new FormData();
-        formData.append("mod_file", file);
+        (files instanceof File ? [files] : Array.from(files)).forEach(file => formData.append("mod_file", file));
 
         const response = await client.post('/api/mods/upload', formData, {
             headers: {
@@ -32,13 +37,25 @@ const mods = {
         const response = await client.post('/api/mods/delete/all');
         return response.data;
     },
+    dlc: {
+        get: async () => {
+            const response = await client.get('/api/mods/dlc');
+            return response.data;
+        },
+        set: async spaceAge => {
+            const response = await client.post('/api/mods/dlc', {space_age: spaceAge});
+            return response.data;
+        }
+    },
     downloadAllURL: '/api/mods/download',
     portal: {
-        login: async (username, password) => {
+        // errors are not flashed globally: the login form shows them (and may ask for the e-mail code)
+        login: async (username, password, emailCode) => {
             const response = await client.post('/api/mods/portal/login', {
                 username,
-                password
-            });
+                password,
+                emailCode
+            }, {skipErrorFlash: true});
             return response.data;
         },
         status: async () => {

@@ -3,30 +3,25 @@ import React from "react";
 import user from "../../../../api/resources/user";
 import Button from "../../../components/Button";
 import Label from "../../../components/Label";
+import Select from "../../../components/Select";
 import Input from "../../../components/Input";
 import Error from "../../../components/Error";
-import { useTranslation } from "react-i18next";
 
 const CreateUserForm = ({updateUserList}) => {
-
-    const { t, i18n } = useTranslation();
-
-    const roleValue = "admin";
-
     const {
         register,
         handleSubmit,
         formState: {errors},
         watch
     } = useForm({
-        values: {
-            role: roleValue,
+        defaultValues: {
+            role: "user",
         }
     });
     const password = watch('password');
 
     const onSubmit = async (data) => {
-        const res = await user.add(data);
+        const res = await user.add(data).catch(() => null);
         if (res) {
             updateUserList()
         }
@@ -35,52 +30,54 @@ const CreateUserForm = ({updateUserList}) => {
     return (
         <form onSubmit={handleSubmit(onSubmit)}>
             <div className="mb-4">
-                <Label htmlFor="username" text={t("username")}/>
+                <Label htmlFor="username" text="Username"/>
                 <Input register={register('username', {required: true})}
                        type="text"
-                       placeholder={t("username")}
+                       placeholder="Username"
                 />
-                <Error error={errors.username} message={t("users.create_user.username_error")}/>
+                <Error error={errors.username} message="Username is required"/>
             </div>
             <div className="mb-4">
-                <Label htmlFor="role" text={t("role")}/>
-                <Input register={register('role', {required: true})}
-                       value={roleValue}
-                       disabled={true}
-                       placeholder={t("Role")}
+                <Label htmlFor="role" text="Role"/>
+                <Select register={register('role', {required: true})}
+                        defaultValue="user"
+                        options={[
+                            {name: "User (cannot manage users)", value: "user"},
+                            {name: "Admin", value: "admin"},
+                        ]}
                 />
-                <Error error={errors.role} message={t("users.create_user.role_error")}/>
+                <Error error={errors.role} message="Role is required"/>
             </div>
             <div className="mb-4">
-                <Label htmlFor="email" text={t("email")}/>
+                <Label htmlFor="email" text="Email"/>
                 <Input register={register('email', {required: true})}
                        type="email"
-                       placeholder={t("email")}
+                       placeholder="Email"
                 />
-                <Error error={errors.email} message={t("users.create_user.email_error")}/>
+                <Error error={errors.email} message="Email is required"/>
             </div>
             <div className="mb-4">
-                <Label htmlFor="password" text={t("password")}/>
+                <Label htmlFor="password" text="Password"/>
                 <Input register={register('password', {required: true})}
                        type="password"
-                       placeholder={t("password")}
+                       placeholder="Password"
                 />
-                <Error error={errors.password} message={t("users.create_user.password_error")}/>
+                <Error error={errors.password} message="Password is required"/>
             </div>
             <div className="mb-4">
-                <Label htmlFor="password_confirmation" text={t("users.create_user.password_confirmation")}/>
+                <Label htmlFor="password_confirmation" text="Password Confirmation"/>
                 <Input register={register('password_confirmation', {
                             required: true,
                             validate: conformation => conformation === password
                         })}
 
                        type="password"
-                       placeholder={t("users.create_user.password_confirmation")}
+                       placeholder="Password Confirmation"
                 />
                 <Error error={errors.password_confirmation}
-                       message={t("users.create_user.password_confirmation")}/>
+                       message="Password Confirmation is required and must match the Password"/>
             </div>
-            <Button isSubmit={true} type="success">{t("save")}</Button>
+            <Button isSubmit={true} type="success">Save</Button>
         </form>
     )
 }

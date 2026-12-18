@@ -41,3 +41,11 @@
 .hover\:glow-red:hover {
   box-shadow: 0 0 3px 1px rgba(254, 90, 90, 0.8);
 }
+@keyframes progress-slide {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(300%); }
+}
+
+.progress-slide {
+  animation: progress-slide 1.2s linear infinite;
+}

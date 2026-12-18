@@ -14,6 +14,7 @@ import (
 
 	"github.com/OpenFactorioServerManager/factorio-server-manager/bootstrap"
 	"github.com/OpenFactorioServerManager/factorio-server-manager/factorio"
+	"github.com/OpenFactorioServerManager/factorio-server-manager/internal/testenv"
 	"github.com/gorilla/mux"
 	"github.com/joho/godotenv"
 	"github.com/stretchr/testify/assert"
@@ -29,12 +30,24 @@ func TestMain(m *testing.M) {
 	}
 
 	// basic setup stuff
-	bootstrap.NewConfig([]string{
-		"--dir", os.Getenv("FSM_DIR"),
-		"--conf", os.Getenv("FSM_CONF"),
-		"--mod-pack-dir", os.Getenv("FSM_MODPACK_DIR"),
-		"--mod-dir", os.Getenv("mod_dir"),
-	})
+	if os.Getenv("FSM_CONF") != "" {
+		bootstrap.NewConfig([]string{
+			"--dir", os.Getenv("FSM_DIR"),
+			"--conf", os.Getenv("FSM_CONF"),
+			"--mod-pack-dir", os.Getenv("FSM_MODPACK_DIR"),
+			"--mod-dir", os.Getenv("mod_dir"),
+		})
+	} else {
+		// no configured environment: run in an isolated temp dir
+		tmp, err := os.MkdirTemp("", "fsm-api-test")
+		if err != nil {
+			log.Fatal(err)
+		}
+		tmpDirToClean = tmp
+		if _, err := testenv.Setup(tmp); err != nil {
+			log.Fatal(err)
+		}
+	}
 
 	factorio.SetFactorioServer(factorio.Server{
 		Version:        factorio.Version{1, 1, 6, 0},
@@ -48,15 +61,37 @@ func TestMain(m *testing.M) {
 		log.Fatalf("Error loading factorio credentials: %s", err)
 		return
 	}
-	if !load {
+	if !load && os.Getenv("factorio_username") != "" {
 		// no credentials found, login...
-		err, _ = factorio.FactorioLogin(os.Getenv("factorio_username"), os.Getenv("factorio_password"))
+		err, _ = factorio.FactorioLogin(os.Getenv("factorio_username"), os.Getenv("factorio_password"), "")
 		if err != nil {
 			log.Printf("Error logging in into factorio: %s", err)
 		}
+		load, _ = cred.Load()
 	}
+	portalAvailable = load
 
-	os.Exit(m.Run())
+	code := m.Run()
+	if tmpDirToClean != "" {
+		os.RemoveAll(tmpDirToClean)
+	}
+	for _, d := range tmpDirsToClean {
+		os.RemoveAll(d)
+	}
+	os.Exit(code)
+}
+
+// portalAvailable is true when mod portal credentials are available, which the
+// tests that really download mods need.
+var portalAvailable bool
+var tmpDirToClean string
+
+// RequirePortal skips tests that really download mods from the mod portal when
+// no credentials are configured.
+func RequirePortal(t *testing.T) {
+	if !portalAvailable {
+		t.Skip("needs mod portal credentials")
+	}
 }
 
 func CheckShort(t *testing.T) {
@@ -67,6 +102,10 @@ func CheckShort(t *testing.T) {
 
 func SetupMods(t *testing.T, empty bool) {
 	var err error
+
+	if !empty && !portalAvailable {
+		t.Skip("needs mod portal credentials")
+	}
 
 	config := bootstrap.GetConfig()
 
@@ -530,6 +569,7 @@ func TestModUploadHandler(t *testing.T) {
 
 func Test_018_10_Compatibility(t *testing.T) {
 	CheckShort(t)
+	RequirePortal(t)
 
 	var err error
 

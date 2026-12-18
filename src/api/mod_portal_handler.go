@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -49,7 +50,11 @@ func ModPortalModInfoHandler(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		resp = fmt.Sprintf("Error in getting mod details from mod portal: %s", err)
 		log.Println(resp)
-		w.WriteHeader(http.StatusInternalServerError)
+		if statusCode == http.StatusBadRequest {
+			w.WriteHeader(statusCode)
+		} else {
+			w.WriteHeader(http.StatusInternalServerError)
+		}
 		return
 	}
 
@@ -86,7 +91,7 @@ func ModPortalInstallHandler(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		resp = fmt.Sprintf("Error downloading a mod: %s", err)
 		log.Println(resp)
-		w.WriteHeader(http.StatusInternalServerError)
+		w.WriteHeader(statusForError(err, http.StatusInternalServerError))
 		return
 	}
 
@@ -106,15 +111,24 @@ func ModPortalLoginHandler(w http.ResponseWriter, r *http.Request) {
 	var data struct {
 		Username string `json:"username"`
 		Password string `json:"password"`
+		// only needed when a previous login answered email-authentication-required
+		EmailCode string `json:"emailCode"`
 	}
 	resp, err = ReadFromRequestBody(w, r, &data)
 	if err != nil {
 		return
 	}
 
-	err, statusCode := factorio.FactorioLogin(data.Username, data.Password)
+	err, statusCode := factorio.FactorioLogin(data.Username, data.Password, data.EmailCode)
 	w.WriteHeader(statusCode)
 	if err != nil {
+		var loginErr *factorio.LoginError
+		if errors.As(err, &loginErr) {
+			// structured: the UI reacts to the error code (e.g. email-authentication-required)
+			resp = loginErr
+			log.Printf("Factorio login failed: %s: %s", loginErr.Code, loginErr.Message)
+			return
+		}
 		resp = fmt.Sprintf("Error trying to login into Factorio: %s", err)
 		log.Println(resp)
 		return
@@ -171,10 +185,7 @@ func ModPortalInstallMultipleHandler(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json;charset=UTF-8")
 
-	var data []struct {
-		Name    string           `json:"name"`
-		Version factorio.Version `json:"version"`
-	}
+	var data []factorio.WantedMod
 	resp, err = ReadFromRequestBody(w, r, &data)
 	if err != nil {
 		return
@@ -185,40 +196,23 @@ func ModPortalInstallMultipleHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	results := factorio.InstallModsFromPortal(&modList, data)
+
+	// the save decides whether the DLC is active (vanilla / Space Age)
+	names := make([]string, 0, len(data))
 	for _, datum := range data {
-		// skip base mod because it is already included in factorio
-		if datum.Name == "base" {
-			continue
-		}
-		details, err, statusCode := factorio.ModPortalModDetails(datum.Name)
-		if err != nil || statusCode != http.StatusOK {
-			resp = fmt.Sprintf("Error in getting mod details from mod portal: %s", err)
-			log.Println(resp)
-			w.WriteHeader(http.StatusInternalServerError)
-			return
-		}
-
-		//find correct mod-version
-		var found = false
-		for _, release := range details.Releases {
-			if release.Version.Equals(datum.Version) {
-				found = true
-
-				err := modList.DownloadMod(release.DownloadURL, release.FileName, details.Name)
-				if err != nil {
-					resp = fmt.Sprintf("Error downloading mod {%s}, error: %s", details.Name, err)
-					log.Println(resp)
-					w.WriteHeader(http.StatusInternalServerError)
-					return
-				}
-				break
-			}
-		}
-		if !found {
-			log.Printf("Error downloading mod {%s}, error: %s", details.Name, "version not found")
-			w.WriteHeader(http.StatusInternalServerError)
-		}
+		names = append(names, datum.Name)
+	}
+	if err := modList.ModSimpleList.SetDLCFromModNames(names); err != nil {
+		log.Printf("error setting DLC mods: %s", err)
+		results = append(results, factorio.ModInstallResult{
+			Name: "space-age", Status: factorio.ModFailed,
+			Message: fmt.Sprintf("could not save the DLC state in mod-list.json: %s", err),
+		})
 	}
 
-	resp = modList.ListInstalledMods()
+	resp = factorio.InstallResponse{
+		ModsResult: modList.ListInstalledMods().ModsResult,
+		Results:    results,
+	}
 }

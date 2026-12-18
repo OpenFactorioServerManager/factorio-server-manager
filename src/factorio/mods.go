@@ -22,27 +22,55 @@ type LoginSuccessResponse struct {
 	UserKey []string `json:""`
 }
 
-func DeleteAllMods() error {
-	var err error
-	config := bootstrap.GetConfig()
-	modsDirInfo, err := os.Stat(config.FactorioModsDir)
+// emptyDir removes everything inside dir but keeps dir itself. The directory can
+// be a mount point (e.g. a Docker volume) that cannot be removed or recreated.
+func emptyDir(dir string) error {
+	entries, err := os.ReadDir(dir)
 	if err != nil {
+		return err
+	}
+	var firstErr error
+	for _, entry := range entries {
+		if err := os.RemoveAll(filepath.Join(dir, entry.Name())); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
+}
+
+func DeleteAllMods() error {
+	config := bootstrap.GetConfig()
+	if _, err := os.Stat(config.FactorioModsDir); err != nil {
 		log.Printf("error getting stats of FactorioModsDir: %s", err)
 		return err
 	}
 
-	modsDirPerm := modsDirInfo.Mode().Perm()
+	// remember the state of the built-in mods (vanilla / Space Age)
+	modListMu.Lock()
+	var keep []ModSimple
+	if old, err := ioutil.ReadFile(filepath.Join(config.FactorioModsDir, "mod-list.json")); err == nil {
+		var oldList ModSimpleList
+		if json.Unmarshal(old, &oldList) == nil {
+			for _, mod := range oldList.Mods {
+				if IsBuiltinMod(mod.Name) {
+					keep = append(keep, mod)
+				}
+			}
+		}
+	}
+	modListMu.Unlock()
 
-	err = os.RemoveAll(config.FactorioModsDir)
-	if err != nil {
-		log.Printf("removing FactorioModsDir failed: %s", err)
+	if err := emptyDir(config.FactorioModsDir); err != nil {
+		log.Printf("emptying FactorioModsDir failed: %s", err)
 		return err
 	}
 
-	err = os.Mkdir(config.FactorioModsDir, modsDirPerm)
-	if err != nil {
-		log.Printf("error recreating modPackDir: %s", err)
-		return err
+	if len(keep) > 0 {
+		list := ModSimpleList{Destination: config.FactorioModsDir, Mods: keep}
+		list.ensureBuiltinMods()
+		modListMu.Lock()
+		defer modListMu.Unlock()
+		return list.saveModInfoJson()
 	}
 
 	return nil
@@ -75,6 +103,9 @@ func ModStartUp() {
 		log.Printf("found old modpack files, rebuild into new system...")
 
 		err = filepath.Walk(oldModpackDir, func(path string, info os.FileInfo, err error) error {
+			if err != nil {
+				return err
+			}
 			if info.IsDir() {
 				return nil
 			}
@@ -105,12 +136,7 @@ func ModStartUp() {
 			//create mod-info.json
 			modSimpleList := ModSimpleList{
 				Destination: modPackDir,
-				Mods: []ModSimple{
-					ModSimple{
-						Name:    "base",
-						Enabled: true,
-					},
-				},
+				Mods:        defaultBuiltinMods(),
 			}
 			newJson, _ := json.Marshal(modSimpleList)
 
@@ -133,6 +159,10 @@ func ModStartUp() {
 			}
 
 			for _, modFile := range modPackFile.File {
+				if modFile.FileInfo().IsDir() || filepath.Ext(modFile.Name) != ".zip" {
+					log.Printf("skipping non-mod entry %q in old modpack", modFile.Name)
+					continue
+				}
 				modFileRc, err := modFile.Open()
 				if err != nil {
 					log.Printf("error opening mod_file: %s", err)

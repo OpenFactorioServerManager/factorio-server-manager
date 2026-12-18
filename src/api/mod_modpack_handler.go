@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/OpenFactorioServerManager/factorio-server-manager/bootstrap"
 	"github.com/OpenFactorioServerManager/factorio-server-manager/factorio"
@@ -97,7 +99,7 @@ func ModPackCreateHandler(w http.ResponseWriter, r *http.Request) {
 
 	err = modPackMap.CreateModPack(modPackStruct.Name)
 	if err != nil {
-		w.WriteHeader(http.StatusInternalServerError)
+		w.WriteHeader(statusForError(err, http.StatusInternalServerError))
 		resp = fmt.Sprintf("Error creating modpack file: %s", err)
 		log.Println(resp)
 		return
@@ -145,7 +147,7 @@ func ModPackDownloadHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s.zip\"", modPackName))
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": modPackName + ".zip"}))
 
 	zipWriter := zip.NewWriter(w)
 	defer zipWriter.Close()
@@ -154,6 +156,16 @@ func ModPackDownloadHandler(w http.ResponseWriter, r *http.Request) {
 
 	//iterate over folder and create everything in the zip
 	err = filepath.Walk(filepath.Join(config.FactorioModPackDir, modPackName), func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		if strings.HasPrefix(info.Name(), ".modpack-load-") || strings.HasPrefix(info.Name(), ".mod-list-") {
+			// internal staging/temp files
+			if info.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
 		if info.IsDir() == false {
 			writer, err := zipWriter.Create(info.Name())
 			if err != nil {
@@ -339,7 +351,7 @@ func ModPackModUpdateHandler(w http.ResponseWriter, r *http.Request) {
 	err = packMap[packName].Mods.UpdateMod(modPackStruct.ModName, modPackStruct.DownloadUrl, modPackStruct.Filename)
 
 	if err != nil {
-		w.WriteHeader(http.StatusInternalServerError)
+		w.WriteHeader(statusForError(err, http.StatusInternalServerError))
 		resp = fmt.Sprintf("Error updating mod {%s} in modpack {%s}: %s", modPackStruct.ModName, packName, err)
 		log.Println(resp)
 		return
@@ -404,8 +416,17 @@ func ModPackModUploadHandler(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json;charset=UTF-8")
 
+	if !limitUpload(w, r) {
+		resp = tooLarge(w)
+		return
+	}
+
 	formFile, fileHeader, err := r.FormFile("mod_file")
 	if err != nil {
+		if uploadTooLarge(err) {
+			resp = tooLarge(w)
+			return
+		}
 		resp = fmt.Sprintf("error getting uploaded file: %s", err)
 		log.Println(resp)
 		w.WriteHeader(http.StatusBadRequest)
@@ -414,12 +435,15 @@ func ModPackModUploadHandler(w http.ResponseWriter, r *http.Request) {
 	defer formFile.Close()
 
 	err, modPackMap, modPackName, resp := ReadModPackRequest(w, r)
+	if err != nil {
+		return
+	}
 
 	err = modPackMap[modPackName].Mods.UploadMod(formFile, fileHeader)
 	if err != nil {
 		resp = fmt.Sprintf("error saving file to modPack: %s", err)
 		log.Println(resp)
-		w.WriteHeader(http.StatusInternalServerError)
+		w.WriteHeader(statusForError(err, http.StatusInternalServerError))
 		return
 	}
 
@@ -458,7 +482,7 @@ func ModPackModPortalInstallHandler(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		resp = fmt.Sprintf("Error downloading a mod: %s", err)
 		log.Println(resp)
-		w.WriteHeader(http.StatusInternalServerError)
+		w.WriteHeader(statusForError(err, http.StatusInternalServerError))
 		return
 	}
 
@@ -475,10 +499,7 @@ func ModPackModPortalInstallMultipleHandler(w http.ResponseWriter, r *http.Reque
 
 	w.Header().Set("Content-Type", "application/json;charset=UTF-8")
 
-	var data []struct {
-		Name    string           `json:"name"`
-		Version factorio.Version `json:"version"`
-	}
+	var data []factorio.WantedMod
 	resp, err = ReadFromRequestBody(w, r, &data)
 	if err != nil {
 		return
@@ -489,38 +510,11 @@ func ModPackModPortalInstallMultipleHandler(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	modList := packMap[packName].Mods
-	for _, datum := range data {
-		details, err, statusCode := factorio.ModPortalModDetails(datum.Name)
-		if err != nil || statusCode != http.StatusOK {
-			resp = fmt.Sprintf("Error in getting mod details from mod portal: %s", err)
-			log.Println(resp)
-			w.WriteHeader(http.StatusInternalServerError)
-			return
-		}
 
-		//find correct mod-version
-		var found = false
+	results := factorio.InstallModsFromPortal(&modList, data)
 
-		for _, release := range details.Releases {
-			if release.Version.Equals(datum.Version) {
-				found = true
-
-				err := modList.DownloadMod(release.DownloadURL, release.FileName, details.Name)
-				if err != nil {
-					resp = fmt.Sprintf("Error downloading mod {%s}, error: %s", details.Name, err)
-					log.Println(resp)
-					w.WriteHeader(http.StatusInternalServerError)
-					return
-				}
-				break
-			}
-		}
-
-		if !found {
-			log.Printf("Error downloading mod {%s}, error: %s", details.Name, "version not found")
-			w.WriteHeader(http.StatusInternalServerError)
-		}
+	resp = factorio.InstallResponse{
+		ModsResult: modList.ListInstalledMods().ModsResult,
+		Results:    results,
 	}
-
-	resp = modList.ListInstalledMods()
 }

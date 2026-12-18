@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"github.com/OpenFactorioServerManager/factorio-server-manager/bootstrap"
+	"github.com/OpenFactorioServerManager/factorio-server-manager/safepath"
 )
 
 type ModPackMap map[string]*ModPack
@@ -53,6 +54,9 @@ func (modPackMap *ModPackMap) reload() error {
 	config := bootstrap.GetConfig()
 
 	err = filepath.Walk(config.FactorioModPackDir, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
 		if path == config.FactorioModPackDir || !info.IsDir() {
 			return nil
 		}
@@ -94,7 +98,11 @@ func (modPackMap *ModPackMap) ListInstalledModPacks() []ModPackResult {
 func (modPackMap *ModPackMap) CreateModPack(modPackName string) error {
 	var err error
 	config := bootstrap.GetConfig()
-	modPackFolder := filepath.Join(config.FactorioModPackDir, modPackName)
+	modPackFolder, err := safepath.Join(config.FactorioModPackDir, modPackName)
+	if err != nil {
+		log.Printf("rejected modpack name %q: %s", modPackName, err)
+		return err
+	}
 
 	if modPackMap.CheckModPackExists(modPackName) == true {
 		log.Printf("ModPack %s already existis", modPackName)
@@ -163,7 +171,11 @@ func (modPackMap *ModPackMap) CreateModPack(modPackName string) error {
 func (modPackMap *ModPackMap) CreateEmptyModPack(packName string) error {
 	var err error
 	config := bootstrap.GetConfig()
-	modPackFolder := filepath.Join(config.FactorioModPackDir, packName)
+	modPackFolder, err := safepath.Join(config.FactorioModPackDir, packName)
+	if err != nil {
+		log.Printf("rejected modpack name %q: %s", packName, err)
+		return err
+	}
 
 	if modPackMap.CheckModPackExists(packName) == true {
 		log.Printf("ModPack %s already existis", packName)
@@ -198,7 +210,12 @@ func (modPackMap *ModPackMap) CheckModPackExists(modPackName string) bool {
 func (modPackMap *ModPackMap) DeleteModPack(modPackName string) error {
 	var err error
 	config := bootstrap.GetConfig()
-	modPackDir := filepath.Join(config.FactorioModPackDir, modPackName)
+	// RemoveAll on an unchecked name could delete arbitrary directories
+	modPackDir, err := safepath.Join(config.FactorioModPackDir, modPackName)
+	if err != nil {
+		log.Printf("rejected modpack name %q: %s", modPackName, err)
+		return err
+	}
 
 	err = os.RemoveAll(modPackDir)
 	if err != nil {
@@ -216,60 +233,88 @@ func (modPackMap *ModPackMap) DeleteModPack(modPackName string) error {
 }
 
 func (modPack *ModPack) LoadModPack() error {
-	var err error
 	config := bootstrap.GetConfig()
-	//get filemode, so it can be restored
-	fileInfo, err := os.Stat(config.FactorioModsDir)
-	if err != nil {
-		log.Printf("error on trying to save folder infos: %s", err)
-		return err
-	}
-	folderMode := fileInfo.Mode()
+	modsDir := config.FactorioModsDir
 
-	//clean factorio mod directory
-	err = os.RemoveAll(config.FactorioModsDir)
-	if err != nil {
-		log.Printf("error on removing the factorio mods dir: %s", err)
+	if _, err := os.Stat(modsDir); err != nil {
+		log.Printf("error on trying to read the mods folder: %s", err)
 		return err
 	}
 
-	err = os.Mkdir(config.FactorioModsDir, folderMode)
+	// Stage the new mods inside the mods dir (same filesystem, so the final move is a
+	// rename). The mods dir itself is never removed, it may be a mount point, and the
+	// old mods are only touched after every new file was copied successfully.
+	stage, err := os.MkdirTemp(modsDir, ".modpack-load-")
 	if err != nil {
-		log.Printf("error on recreating mod dir: %s", err)
+		log.Printf("error on creating staging dir: %s", err)
 		return err
 	}
+	defer os.RemoveAll(stage)
 
-	//copy the modpack folder to the normal mods directory
+	var staged []string
+	seen := map[string]bool{}
 	err = filepath.Walk(modPack.Mods.ModInfoList.Destination, func(path string, info os.FileInfo, err error) error {
-		if info.IsDir() {
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() {
 			return nil
 		}
-		newFile, err := os.Create(filepath.Join(config.FactorioModsDir, info.Name()))
-		if err != nil {
-			log.Printf("error on creting mod file: %s", err)
+		if err := copyFile(path, filepath.Join(stage, info.Name())); err != nil {
 			return err
 		}
-		defer newFile.Close()
-
-		oldFile, err := os.Open(path)
-		if err != nil {
-			log.Printf("error on opening modFile: %s", err)
-			return err
+		if !seen[info.Name()] {
+			seen[info.Name()] = true
+			staged = append(staged, info.Name())
 		}
-		defer oldFile.Close()
-
-		_, err = io.Copy(newFile, oldFile)
-		if err != nil {
-			log.Printf("error on copying data to the new file: %s", err)
-			return err
-		}
-
 		return nil
 	})
 	if err != nil {
-		log.Printf("error on copying the mod pack: %s", err)
+		log.Printf("error on copying the mod pack, existing mods are untouched: %s", err)
 		return err
 	}
 
+	// everything is staged: replace the old content
+	entries, err := os.ReadDir(modsDir)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if filepath.Join(modsDir, entry.Name()) == stage {
+			continue
+		}
+		if err := os.RemoveAll(filepath.Join(modsDir, entry.Name())); err != nil {
+			log.Printf("error on removing old mod %s: %s", entry.Name(), err)
+			return err
+		}
+	}
+	for _, name := range staged {
+		if err := os.Rename(filepath.Join(stage, name), filepath.Join(modsDir, name)); err != nil {
+			log.Printf("error on moving %s into the mods dir: %s", name, err)
+			return err
+		}
+	}
+
 	return nil
+}
+
+func copyFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		log.Printf("error on opening modFile: %s", err)
+		return err
+	}
+	defer in.Close()
+
+	out, err := os.Create(dst)
+	if err != nil {
+		log.Printf("error on creating mod file: %s", err)
+		return err
+	}
+	if _, err = io.Copy(out, in); err != nil {
+		out.Close()
+		log.Printf("error on copying data to the new file: %s", err)
+		return err
+	}
+	return out.Close()
 }

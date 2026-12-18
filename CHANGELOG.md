@@ -4,10 +4,30 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [0.11.0] - TBD
+### Added
+- Optional built-in HTTPS (`tls_cert` / `tls_key`)
+- Authentication modes `local`, `proxy` (trusted reverse proxy header) and `none`
+- The replies of the game to console commands are shown in the console
+- Save the running game under a new name from the Saves page (RCON `/server-save`)
+- The last used game bind address and port are remembered in `conf.json` and prefilled in the Controls form; `--game-port` sets the default port and `--game-port-lock` fixes it - supersedes #356, thanks to @karlh5926
+- Optional automatic restart after a crash (`--auto-restart`) with exponential backoff and a maximum number of attempts
+### Fixed
+- The game is started with `--mod-directory`, so a custom mods directory works
+- Windows: stopping the server no longer kills the game while it is still writing the save
 ### Changed
 - Configuration environment variables are now uppercase and prefixed with FSM
 - updated all dependencies - Thanks to @jannaahs and @knoxfighter
 - removed CGO as dependency
+- User management (list/add/remove users) now requires the `admin` role; other users can still change their own password. New users can be created as `admin` or `user`. If an existing database has no admin at all, the oldest user is promoted to admin on startup.
+- The last admin and your own user can no longer be removed; user list responses no longer contain password hashes
+- `max-upload` / `FSM_MAX_UPLOAD` (MB, default 1024) is now enforced on all upload endpoints (saves, mods, mod packs, mod-settings.dat, mod-list.json); larger uploads get a `413` with a clear message. Previously the value was converted wrongly and never enforced.
+- Docker: `factorio.auth` and `mod_packs` are now stored in the `/opt/fsm-data` volume (existing files are migrated on start) - Supersedes #355, thanks to @huin
+- Docker: the entrypoint warns when `/opt/fsm-data` is not an explicit volume mapping (container layer or anonymous volume)
+- Docker: Factorio is only downloaded when the installed version differs from `FACTORIO_VERSION`
+- Docker: `tzdata` added (`TZ` works), optional non-root mode via `PUID`/`PGID`
+
+### Fixed
+- Selecting a file in the mod and save upload forms was not passed to the form, so uploads from the UI sent no file
 
 ## [0.10.1] - 2021-03-09
 ### Fixed

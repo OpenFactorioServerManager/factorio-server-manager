@@ -3,7 +3,6 @@ package factorio
 import (
 	"log"
 	"os"
-	"strings"
 	"syscall"
 	"time"
 )
@@ -44,6 +43,7 @@ func setCtrlHandlingIsDisabledForThisProcess(disabled bool) {
 }
 
 func (server *Server) Kill() error {
+	server.RequestStop()
 	err := server.Cmd.Process.Signal(os.Kill)
 	if err != nil {
 		if err.Error() == "os: process already finished" {
@@ -60,6 +60,7 @@ func (server *Server) Kill() error {
 }
 
 func (server *Server) Stop() error {
+	server.RequestStop()
 	// Disable our own handling of CTRL+C, so we don't close when we send it to the console.
 	setCtrlHandlingIsDisabledForThisProcess(true)
 
@@ -75,12 +76,15 @@ func (server *Server) Stop() error {
 
 func (server *Server) checkProcessHealth(text string) {
 	// check if the output indicates a server shutdown
-	if strings.Contains(text, "ServerMultiplayerManager.cpp:783: updateTick(0) changing state from(Disconnected) to(Closed)") {
+	if isClosedLine(text) {
 		// Somehow, the Factorio devs managed to code the game to react appropriately to CTRL+C, including
-		// saving the game, but not actually exit. So, we still have to manually kill the process, and
-		// for extra fun, there's no way to know when the server save has actually completed (unless we want
-		// to inject filesystem logic into what should be a process-level Stop() routine), so our best option
-		// is to just wait an arbitrary amount of time and hope that the save is successful in that time.
-		server.Cmd.Process.Signal(os.Kill)
+		// saving the game, but not actually exit. So, we still have to manually kill the process, but only
+		// after the save is complete: finishShutdown follows the save progress in the log and the save
+		// file (with a timeout) before it kills the process.
+		cmd := server.Cmd
+		server.finishShutdown(func() {
+			server.RequestStop() // the game shut itself down, this is not a crash
+			cmd.Process.Signal(os.Kill)
+		})
 	}
 }

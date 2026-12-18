@@ -2,6 +2,7 @@ import Panel from "../components/Panel";
 import React, {useEffect, useState} from "react";
 import settingsResource from "../../api/resources/settings";
 import Input from "../components/Input";
+import Textarea from "../components/Textarea";
 import Label from "../components/Label";
 import Checkbox from "../components/Checkbox";
 import InputPassword from "../components/InputPassword";
@@ -16,7 +17,7 @@ const ServerSettings = () => {
     const [settings, setSettings] = useState();
     const [numberInputs, setNumberInputs] = useState([]);
 
-    const {register, handleSubmit, formState: {errors}, control} = useForm();
+    const {register: registerForm, handleSubmit, formState: {errors}, control} = useForm();
 
     const fetchSettings = async () => {
         const res = await settingsResource.server.list();
@@ -52,6 +53,8 @@ const ServerSettings = () => {
             return null;
         }
 
+        const register = registerForm(name);
+
         switch (typeof value) {
             case "undefined":
                 break;
@@ -70,7 +73,7 @@ const ServerSettings = () => {
                 return (
                     <>
                         <Label htmlFor={name} text={label}/>
-                        <Input type="number" register={register} valueAsNumber="double" defaultValue={value} />
+                        <Input type="number" register={register} defaultValue={value} />
                     </>
                 )
             case "string":
@@ -79,6 +82,13 @@ const ServerSettings = () => {
                         <>
                             <Label htmlFor={name} text={label}/>
                             <InputPassword name={name} register={register} defaultValue={value}/>
+                        </>
+                    )
+                } else if (name === "description") {
+                    return (
+                        <>
+                            <Label htmlFor={name} text={label}/>
+                            <Textarea register={register} defaultValue={value}/>
                         </>
                     )
                 } else {
@@ -106,9 +116,11 @@ const ServerSettings = () => {
                         <>
                             <Label text={t("server_settings.visibility")}/>
                             <div className="flex">
-                                {Object.keys(value).map(key => <div className="mr-4" key={`visibility-${key}`}>
-                                    <Checkbox checked={value[key]} register={register} text={key} name={`visibility[${key}]`}/>
-                                </div>)}
+                                {Object.keys(value).map(key => (
+                                    <div className="mr-4" key={`visibility-${key}`}>
+                                        <Checkbox checked={value[key]} register={registerForm(`visibility.${key}`)} text={key}/>
+                                    </div>
+                                ))}
                             </div>
                         </>
                     )

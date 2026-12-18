@@ -5,11 +5,11 @@ import {FontAwesomeIcon} from "@fortawesome/react-fontawesome";
 import {faBars} from "@fortawesome/free-solid-svg-icons";
 import {Flash} from "./Flash";
 import ChangeLangDialog from "./ChangeLangDialog";
-import { useTranslation } from "react-i18next";
+import {useTranslation} from "react-i18next";
 
-const Layout = ({handleLogout, serverStatus}) => {
+const Layout = ({handleLogout, serverStatus, isAdmin, authMode = "local"}) => {
 
-    const { t, i18n } = useTranslation();
+    const {t} = useTranslation();
 
     const [isNavCollapsed, setIsNavCollapsed] = useState(true);
     const [isChangingLang, setIsChangingLang] = useState(false);
@@ -84,22 +84,19 @@ const Layout = ({handleLogout, serverStatus}) => {
                     <div className="py-4 px-2 accentuated">
                         <h1 className="text-dirty-white text-lg mb-2 mx-4">{t("FSM_administration")}</h1>
                         <div className="text-white text-center rounded-sm bg-black shadow-inner mx-4 p-1">
-                            <Link to="/user-management">{t("users.title")}</Link>
+                            {authMode === "local" && <Link to="/user-management">{isAdmin ? t("users.title") : t("users.account")}</Link>}
                             <Button className="w-full mb-1" onClick={() => setIsChangingLang(true)}>{t("lang")}</Button>
                             <Link to="/help" last={true}>{t("help.title")}</Link>
-                            <ChangeLangDialog
-                                isOpen={isChangingLang}
-                                close={() => setIsChangingLang(false)}
-                                onSuccess={() => console.log("new lang apply")}
-                            />
                         </div>
                     </div>
+                    {authMode === "local" &&
                     <div className="py-4 px-2 accentuated">
                         <div className="text-white text-center rounded-sm bg-black shadow-inner mx-4 p-1">
                             <Button type="danger" className="w-full" onClick={handleLogout}>{t("logout")}</Button>
                         </div>
-                    </div>
+                    </div>}
                     <div className="accentuated-t accentuated-x md:block hidden"/>
+                    <ChangeLangDialog isOpen={isChangingLang} close={() => setIsChangingLang(false)}/>
                 </div>
             </div>
 

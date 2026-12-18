@@ -10,6 +10,7 @@ const Input = ({
                    min = undefined,
                    max = undefined,
                    value = undefined,
+                   readOnly = false,
                    disabled = false
                }) => {
     return (
@@ -24,6 +25,7 @@ const Input = ({
             min={min}
             max={max}
             value={value}
+            readOnly={readOnly}
             disabled={disabled}
         />
     )

@@ -65,7 +65,7 @@ func NewRouter() *mux.Router {
 	mainRouter.Path("/api/login").
 		Methods("POST").
 		Name("LoginUser").
-		HandlerFunc(LoginUser)
+		HandlerFunc(localOnly(LoginUser))
 
 	// Route for initializing websocket connection
 	// Clients connecting to /ws establish websocket connection by upgrading
@@ -154,6 +154,12 @@ var apiRoutes = Routes{
 		UploadSave,
 		false,
 	}, {
+		"CopySave",
+		"POST",
+		"/saves/copy",
+		CopySaveHandler,
+		false,
+	}, {
 		"RemoveSave",
 		"GET",
 		"/saves/rm/{save}",
@@ -165,6 +171,12 @@ var apiRoutes = Routes{
 		"/saves/create/{save}",
 		CreateSaveHandler,
 		true,
+	}, {
+		"ServerSave",
+		"POST",
+		"/saves/server-save/{save}",
+		ServerSaveHandler,
+		false,
 	}, {
 		"LoadModsFromSave",
 		"POST",
@@ -229,25 +241,25 @@ var apiRoutes = Routes{
 		"ListUsers",
 		"GET",
 		"/user/list",
-		ListUsers,
+		RequireAdmin(localOnly(ListUsers)),
 		false,
 	}, {
 		"AddUser",
 		"POST",
 		"/user/add",
-		AddUser,
+		RequireAdmin(localOnly(AddUser)),
 		false,
 	}, {
 		"RemoveUser",
 		"POST",
 		"/user/remove",
-		RemoveUser,
+		RequireAdmin(localOnly(RemoveUser)),
 		false,
 	}, {
 		"ChangePassword",
 		"POST",
 		"/user/password",
-		ChangePassword,
+		localOnly(ChangePassword),
 		false,
 	}, {
 		"GetServerSettings",
@@ -308,6 +320,19 @@ var apiRoutes = Routes{
 	},
 	// Mods Stuff
 	{
+		"GetDLC",
+		"GET",
+		"/mods/dlc",
+		ModDLCGetHandler,
+		false,
+	}, {
+		"SetDLC",
+		"POST",
+		"/mods/dlc",
+		ModDLCSetHandler,
+		true,
+	},
+	{
 		"ListInstalledMods",
 		"GET",
 		"/mods/list",
@@ -336,6 +361,12 @@ var apiRoutes = Routes{
 		"POST",
 		"/mods/update",
 		ModUpdateHandler,
+		true,
+	}, {
+		"UpdateAllMods",
+		"POST",
+		"/mods/update/all",
+		ModUpdateAllHandler,
 		true,
 	}, {
 		"UploadMod",

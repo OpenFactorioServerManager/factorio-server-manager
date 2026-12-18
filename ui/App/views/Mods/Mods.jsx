@@ -12,11 +12,10 @@ import Fuse from "fuse.js";
 import CreateModPack from "./components/CreateModPack";
 import ModPack from "./components/ModPack";
 import ModList from "./components/ModList";
-import { useTranslation } from "react-i18next";
+import DlcToggle from "./components/DlcToggle";
+import {trackProgress} from "../../../progress";
 
 const Mods = ({serverStatus}) => {
-
-    const { t, i18n } = useTranslation();
 
     const [installedMods, setInstalledMods] = useState([]);
     const [modPacks, setModPacks] = useState([])
@@ -25,12 +24,15 @@ const Mods = ({serverStatus}) => {
     const [isDeletingAllMods, setIsDeletingAllMods] = useState(false);
     const [isUpdatingAllMods, setIsUpdatingAllMods] = useState(false);
     const [updatableMods, setUpdatableMods] = useState([]);
+    // bumped whenever mods are (re)loaded, so the DLC state is refetched
+    const [dlcReloadKey, setDlcReloadKey] = useState(0);
 
     const addUpdatableMod = mod => {
         setUpdatableMods(mods => [...mods, mod])
     };
 
     const fetchInstalledMods = () => {
+        setDlcReloadKey(key => key + 1);
         modsResource.installed()
             .then(setInstalledMods);
     };
@@ -50,14 +52,19 @@ const Mods = ({serverStatus}) => {
     const updateAllMods = () => {
         setIsUpdatingAllMods(true);
 
-        let promises = [];
-        for (const updatableMod of updatableMods) {
-            promises.push(modsResource.update(updatableMod))
-        }
-
-        Promise.all(promises)
-            .then(fetchInstalledMods)
-            .finally(() => setIsUpdatingAllMods(false));
+        // the server updates them one after another, so mod-list.json stays consistent
+        trackProgress(`Updating ${updatableMods.length} mod(s)`, modsResource.updateAll(updatableMods))
+            .then(results => {
+                const failed = results.filter(result => !result.success);
+                if (failed.length > 0) {
+                    window.flash(`Failed to update: ${failed.map(f => `${f.modName} (${f.error})`).join(", ")}`, "red");
+                }
+            })
+            .catch(() => window.flash("Updating the mods failed", "red"))
+            .finally(() => {
+                fetchInstalledMods();
+                setIsUpdatingAllMods(false);
+            });
     }
 
     useEffect(() => {
@@ -101,8 +108,7 @@ const Mods = ({serverStatus}) => {
     }
 
     const updateMod = version => {
-        return modsResource
-            .update(version)
+        return trackProgress(`Updating ${version.modName}`, modsResource.update(version))
             .then(fetchInstalledMods)
     }
 
@@ -114,25 +120,26 @@ const Mods = ({serverStatus}) => {
                 <Panel className="mb-6"
                        content={
                            <div className="text-red font-bold text-xl">
-                                {t("mods.change_mods_while_running_error_message")}
+                               Changing mods is disabled while the server is running!
                            </div>
                        }
                 />
                 :
                 <TabControl>
-                    <Tab title={t("mods.install_mod")}>
+                    <Tab title="Install Mod">
                         <AddMod refetchInstalledMods={fetchInstalledMods} fuse={fuse}/>
                     </Tab>
-                    <Tab title={t("mods.upload_mod")}>
+                    <Tab title="Upload Mod">
                         <UploadMod refetchInstalledMods={fetchInstalledMods}/>
                     </Tab>
-                    <Tab title={t("mods.load_mods")}>
+                    <Tab title="Load Mods from Save">
                         <LoadMods refreshMods={fetchInstalledMods}/>
                     </Tab>
                 </TabControl>
             }
+            <DlcToggle disabled={disabled} reloadKey={dlcReloadKey}/>
             <Panel
-                title={t("mods.title")}
+                title="Mods"
                 className="mb-6"
                 content={
                     <ModList addUpdatableMod={addUpdatableMod}
@@ -147,20 +154,23 @@ const Mods = ({serverStatus}) => {
                 actions={
                     <>
                         {
+                            // `a && b` would only render b, so wrap both buttons
                             !disabled &&
-                            <Button size="sm" className="mr-2" type="danger" isLoading={isDeletingAllMods}
-                                    onClick={deleteAllMods}>{t("mods.delete_all")}</Button> &&
-                            <Button size="sm" className="mr-2" isLoading={isUpdatingAllMods}
-                                    onClick={updateAllMods}>{t("mods.update_all")}</Button>
+                            <>
+                                <Button size="sm" className="mr-2" type="danger" isLoading={isDeletingAllMods}
+                                        onClick={deleteAllMods}>Delete all Mods</Button>
+                                <Button size="sm" className="mr-2" isLoading={isUpdatingAllMods}
+                                        onClick={updateAllMods}>Update all Mods</Button>
+                            </>
                         }
                         <a className="bg-gray-light py-1 px-2 hover:glow-orange hover:bg-orange inline-block accentuated text-black font-bold"
-                           href={modsResource.downloadAllURL}>{t("mods.download_all")}</a>
+                           href={modsResource.downloadAllURL}>Download all Mods</a>
                     </>
                 }
             />
 
             <Panel
-                title={t("mods.mod_packs")}
+                title="Mod packs"
                 className="mb-6"
                 content={
                     modPacks.map(

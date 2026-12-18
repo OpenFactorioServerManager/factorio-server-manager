@@ -3,5 +3,15 @@
 	"sq_lite_database_file": "sqlite.db",
 	"cookie_encryption_key": "",
 	"settings_file": "server-settings.json",
-	"log_file": "factorio-server-manager.log"
+	"log_file": "factorio-server-manager.log",
+	"autostart": false,
+	"server_ip": "0.0.0.0",
+	"server_port": "80",
+	"factorio_ip": "0.0.0.0",
+	"factorio_port": 34197,
+	"factorio_port_lock": false,
+	"auto_restart": false,
+	"rcon_port": 0,
+	"max_upload_size": 2000000,
+	"secure": false
 }

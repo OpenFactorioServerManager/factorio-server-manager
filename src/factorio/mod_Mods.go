@@ -10,9 +10,10 @@ import (
 	"log"
 	"mime/multipart"
 	"net/http"
-	"path/filepath"
+	neturl "net/url"
 
 	"github.com/OpenFactorioServerManager/factorio-server-manager/lockfile"
+	"github.com/OpenFactorioServerManager/factorio-server-manager/safepath"
 )
 
 type Mods struct {
@@ -95,6 +96,12 @@ func (mods *Mods) DeleteMod(modName string) error {
 func (mods *Mods) createMod(modName string, fileName string, fileRc io.Reader) error {
 	var err error
 
+	// validate before anything is deleted or written
+	if _, err = safepath.JoinFile(mods.ModInfoList.Destination, fileName, ".zip"); err != nil {
+		log.Printf("rejected mod file name %q: %s", fileName, err)
+		return err
+	}
+
 	//check if mod already exists and delete it
 	if mods.ModSimpleList.CheckModExists(modName) {
 		err = mods.ModInfoList.deleteMod(modName)
@@ -133,6 +140,16 @@ func (mods *Mods) createMod(modName string, fileName string, fileRc io.Reader) e
 func (mods *Mods) DownloadMod(url string, filename string, modId string) error {
 	var err error
 
+	// validate everything user controlled before touching credentials or the network
+	if err = safepath.ValidateFileName(filename, ".zip"); err != nil {
+		log.Printf("rejected mod file name %q: %s", filename, err)
+		return err
+	}
+	if _, err = ValidateModDownloadURL(url); err != nil {
+		log.Printf("rejected mod download url: %s", err)
+		return err
+	}
+
 	var credentials Credentials
 	status, err := credentials.Load()
 	if err != nil {
@@ -144,11 +161,25 @@ func (mods *Mods) DownloadMod(url string, filename string, modId string) error {
 		return errors.New("error: credentials are invalid")
 	}
 
-	//download the mod from the mod portal api
-	completeUrl := "https://mods.factorio.com" + url + "?username=" + credentials.Username + "&token=" + credentials.Userkey
-
-	response, err := http.Get(completeUrl)
+	// never concatenate: the url is parsed, pinned to the mod portal host over https
+	// and the credentials are only sent there
+	completeUrl, err := BuildModDownloadURL(url, credentials.Username, credentials.Userkey)
 	if err != nil {
+		log.Printf("rejected mod download url: %s", err)
+		return err
+	}
+
+	request, err := http.NewRequest(http.MethodGet, completeUrl, nil)
+	if err != nil {
+		return err
+	}
+	response, err := modPortalClient.Do(request)
+	if err != nil {
+		// the url contains the token, do not log or return it
+		var urlErr *neturl.Error
+		if errors.As(err, &urlErr) {
+			err = urlErr.Err
+		}
 		log.Printf("error on downloading mod: %s", err)
 		return err
 	}
@@ -163,7 +194,7 @@ func (mods *Mods) DownloadMod(url string, filename string, modId string) error {
 		return errors.New("Statuscode not 200: " + fmt.Sprint(response.StatusCode))
 	}
 
-	err = mods.createMod(modId, filename, response.Body)
+	err = mods.createMod(modId, filename, &limitedReader{R: response.Body, N: maxModDownloadSize})
 	if err != nil {
 		log.Printf("error when creating Mod: %s", err)
 		return err
@@ -179,9 +210,9 @@ func (mods *Mods) DownloadMod(url string, filename string, modId string) error {
 func (mods *Mods) UploadMod(file multipart.File, header *multipart.FileHeader) error {
 	var err error
 
-	if filepath.Ext(header.Filename) != ".zip" {
-		log.Print("The uploaded file wasn't a zip-file")
-		return errors.New("the uploaded file wasn't a zip-file")
+	if err = safepath.ValidateFileName(header.Filename, ".zip"); err != nil {
+		log.Printf("rejected uploaded mod file name %q: %s", header.Filename, err)
+		return err
 	}
 
 	fileByteArray, err := ioutil.ReadAll(file)
@@ -222,4 +253,56 @@ func (mods *Mods) UpdateMod(modName string, url string, filename string) error {
 	}
 
 	return nil
+}
+
+// ModUpdateRequest describes one mod to update.
+type ModUpdateRequest struct {
+	Name        string `json:"modName"`
+	DownloadUrl string `json:"downloadUrl"`
+	Filename    string `json:"fileName"`
+}
+
+// ModUpdateResult is the outcome of one update in UpdateMods.
+type ModUpdateResult struct {
+	Name    string `json:"modName"`
+	Success bool   `json:"success"`
+	Error   string `json:"error,omitempty"`
+}
+
+// UpdateMods updates the given mods one after another. A failing mod does not stop
+// the others; every mod gets its own result. mod-list.json is updated after each
+// step, so it is consistent even if a later update fails.
+func (mods *Mods) UpdateMods(requests []ModUpdateRequest) []ModUpdateResult {
+	results := make([]ModUpdateResult, 0, len(requests))
+	for _, req := range requests {
+		result := ModUpdateResult{Name: req.Name}
+		if err := mods.UpdateMod(req.Name, req.DownloadUrl, req.Filename); err != nil {
+			result.Error = err.Error()
+		} else {
+			result.Success = true
+		}
+		results = append(results, result)
+	}
+	return results
+}
+
+// limitedReader returns an error, instead of a silent EOF, when more than N bytes are read.
+type limitedReader struct {
+	R io.Reader
+	N int64
+}
+
+func (l *limitedReader) Read(p []byte) (int, error) {
+	if l.N < 0 {
+		return 0, errors.New("download exceeds the maximum allowed size")
+	}
+	if int64(len(p)) > l.N+1 {
+		p = p[:l.N+1]
+	}
+	n, err := l.R.Read(p)
+	l.N -= int64(n)
+	if l.N < 0 {
+		return n, errors.New("download exceeds the maximum allowed size")
+	}
+	return n, err
 }

@@ -1,17 +1,34 @@
 import React, {useState} from "react";
-import {faSpinner, faTrashAlt, faUpload} from "@fortawesome/free-solid-svg-icons";
+import {faChevronDown, faChevronRight, faSpinner, faTrashAlt, faUpload} from "@fortawesome/free-solid-svg-icons";
 import {FontAwesomeIcon} from "@fortawesome/react-fontawesome";
 import modsResource from "../../../../api/resources/mods";
 import ModList from "./ModList";
 import ConfirmDialog from "../../../components/ConfirmDialog";
-import { useTranslation } from "react-i18next";
+import {trackProgress} from "../../../../progress";
 
 const ModPack = ({modPack, reloadModPacks, factorioVersion, reloadMods, disabled = false}) => {
 
-    const { t, i18n } = useTranslation();
-
     const [isLoading, setIsLoading] = useState(false);
     const [isLoadModPackDialogOpen, setIsLoadModPackDialogOpen] = useState(false);
+    // collapsed by default; remembered per mod pack in this browser
+    const storageKey = `modpack-expanded:${modPack.name}`;
+    const [isExpanded, setIsExpanded] = useState(() => {
+        try {
+            return window.localStorage.getItem(storageKey) === "1";
+        } catch (e) {
+            return false;
+        }
+    });
+
+    const toggleExpanded = () => {
+        const next = !isExpanded;
+        setIsExpanded(next);
+        try {
+            window.localStorage.setItem(storageKey, next ? "1" : "0");
+        } catch (e) {
+            // storage unavailable: the state just is not remembered
+        }
+    }
 
 
     const deleteModPack = modName => {
@@ -46,8 +63,7 @@ const ModPack = ({modPack, reloadModPacks, factorioVersion, reloadMods, disabled
 
     const loadModPack = name => {
         setIsLoading(true)
-        return modsResource.packs
-            .load(name)
+        return trackProgress(`Loading mod pack ${name}`, modsResource.packs.load(name))
             .then(reloadMods)
             .finally(() => setIsLoading(false))
     }
@@ -55,7 +71,14 @@ const ModPack = ({modPack, reloadModPacks, factorioVersion, reloadMods, disabled
     return (
         <div className="mb-4">
             <div className="flex items-center justify-between">
-                <h2 className="text-lg text-dirty-white mb-1 inline">{modPack.name}</h2>
+                <h2 className="text-lg text-dirty-white mb-1 inline cursor-pointer select-none"
+                    data-testid="modpack-toggle"
+                    aria-expanded={isExpanded}
+                    onClick={toggleExpanded}>
+                    <FontAwesomeIcon className="mr-2" icon={isExpanded ? faChevronDown : faChevronRight}/>
+                    {modPack.name}
+                    <span className="text-sm text-gray-light ml-2">({modPack.mods?.mods?.length ?? 0} mods)</span>
+                </h2>
                 <div className="flex space-x-2">
                     {
                         !disabled &&
@@ -66,8 +89,8 @@ const ModPack = ({modPack, reloadModPacks, factorioVersion, reloadMods, disabled
                                              icon={isLoading ? faSpinner : faUpload}
                             />
                             <ConfirmDialog
-                                title={t("mods.mod_pack.load_modpack")}
-                                content={t("mods.mod_pack.load_confirm_dialog")}
+                                title="Load ModPack"
+                                content={`Loading the ModPack ${modPack.name} will remove all installed Mods.`}
                                 isOpen={isLoadModPackDialogOpen}
                                 close={() => setIsLoadModPackDialogOpen(false)}
                                 onSuccess={() => loadModPack(modPack.name)}
@@ -79,12 +102,14 @@ const ModPack = ({modPack, reloadModPacks, factorioVersion, reloadMods, disabled
                                      onClick={() => deleteModPack(modPack.name)} icon={faTrashAlt}/>
                 </div>
             </div>
-            <ModList mods={modPack.mods.mods}
-                     factorioVersion={factorioVersion}
-                     toggleMod={toggleMod}
-                     updateMod={updateMod}
-                     deleteMod={deleteMod}
-            />
+            {isExpanded &&
+                <ModList mods={modPack.mods?.mods ?? []}
+                         factorioVersion={factorioVersion}
+                         toggleMod={toggleMod}
+                         updateMod={updateMod}
+                         deleteMod={deleteMod}
+                />
+            }
         </div>
     )
 }

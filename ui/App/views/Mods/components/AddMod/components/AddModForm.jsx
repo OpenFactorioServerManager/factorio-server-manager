@@ -7,6 +7,7 @@ import Input from "../../../../../components/Input";
 import {FontAwesomeIcon} from "@fortawesome/react-fontawesome";
 import {faExternalLinkAlt} from "@fortawesome/free-solid-svg-icons/faExternalLinkAlt";
 import {faSpinner} from "@fortawesome/free-solid-svg-icons";
+import {trackProgress} from "../../../../../../progress";
 import SelectVersionForm from "./SelectVersionForm";
 import { useTranslation } from "react-i18next";
 
@@ -67,9 +68,11 @@ const AddModForm = ({setIsFactorioAuthenticated, fuse, refetchInstalledMods}) =>
     }
 
     const install = async release => {
-        return modsResource.portal
-            .install(release.download_url, release.file_name, selectedMod.item.name)
-            .then(refetchInstalledMods)
+        const modName = selectedMod.item.name;
+        return trackProgress(
+            `Installing ${modName} ${release.version ?? ""}`.trim(),
+            modsResource.portal.install(release.download_url, release.file_name, modName)
+        ).then(refetchInstalledMods)
     }
 
     const incrementHoveredMod = () => {

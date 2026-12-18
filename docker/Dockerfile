@@ -1,5 +1,6 @@
 # Glibc is required for Factorio Server binaries to run
-FROM ubuntu
+ARG BASE_IMAGE=ubuntu
+FROM ${BASE_IMAGE}
 
 ENV FACTORIO_VERSION=stable \
     MANAGER_VERSION=0.10.1 \
@@ -9,7 +10,8 @@ VOLUME /opt/fsm-data /opt/factorio/saves /opt/factorio/mods /opt/factorio/config
 
 EXPOSE 80/tcp 34197/udp
 
-RUN apt-get update && apt-get install -y curl tar xz-utils unzip jq && rm -rf /var/lib/apt/lists/*
+RUN export DEBIAN_FRONTEND=noninteractive \
+    && apt-get update && apt-get install -y --no-install-recommends ca-certificates curl tar xz-utils unzip jq tzdata && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /opt
 

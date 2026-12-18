@@ -4,14 +4,13 @@ import Panel from "../../components/Panel";
 import CreateSaveForm from "./components/CreateSaveForm";
 import UploadSaveForm from "./components/UploadSaveForm";
 import {FontAwesomeIcon} from "@fortawesome/react-fontawesome";
-import {faDownload, faTrashAlt} from "@fortawesome/free-solid-svg-icons";
-import { useTranslation } from "react-i18next";
+import CopySaveDialog from "./components/CopySaveDialog";
+import {faCopy, faDownload, faTrashAlt} from "@fortawesome/free-solid-svg-icons";
 
 const Saves = ({serverStatus}) => {
 
-    const { t, i18n } = useTranslation();
-
     const [saves, setSaves] = useState([]);
+    const [saveToCopy, setSaveToCopy] = useState(null);
 
     const updateList = () => {
         savesResource.list()
@@ -38,18 +37,12 @@ const Saves = ({serverStatus}) => {
         <>
             <div className="lg:flex mb-6">
                 <Panel
-                    title={t("saves.create_save")}
+                    title={serverStatus.running ? "Save Running Game" : "Create Save"}
                     className="lg:w-1/2 lg:mr-3 mb-6 lg:mb-0"
-                    content={
-                        serverStatus.running
-                            ? <p className="text-red-light pt-4 pb-24">
-                                {t("saves.create_new_save_only_when_server_not_running")}
-                            </p>
-                            : <CreateSaveForm onSuccess={updateList}/>
-                    }
+                    content={<CreateSaveForm onSuccess={updateList} serverRunning={serverStatus.running}/>}
                 />
                 <Panel
-                    title={t("saves.upload_save")}
+                    title="Upload Save"
                     className="lg:w-1/2 lg:ml-3"
                     content={<UploadSaveForm onSuccess={updateList}/>}
                 />
@@ -57,16 +50,16 @@ const Saves = ({serverStatus}) => {
 
             <Panel
                 className="mb-4"
-                title={t("saves.title")}
+                title="Saves"
                 content={
                     <div className="overflow-x-auto w-full">
                         <table className="w-full">
                             <thead>
                             <tr className="text-left py-1">
-                                <th>{t("name")}</th>
-                                <th>{t("saves.last_modified")}</th>
-                                <th>{t("saves.size")}</th>
-                                <th>{t("saves.actions")}</th>
+                                <th>Name</th>
+                                <th>Last Modified At (newest first)</th>
+                                <th>Size</th>
+                                <th>Actions</th>
                             </tr>
                             </thead>
                             <tbody>
@@ -81,6 +74,10 @@ const Saves = ({serverStatus}) => {
                                                 className="text-gray-light cursor-pointer hover:text-orange"
                                                 icon={faDownload}/>
                                         </a>
+                                        <FontAwesomeIcon
+                                            title="Copy"
+                                            className="text-gray-light cursor-pointer hover:text-orange mr-2"
+                                            onClick={() => setSaveToCopy(save)} icon={faCopy}/>
                                         <FontAwesomeIcon className="text-red cursor-pointer hover:text-red-light mr-2"
                                                          onClick={() => deleteSave(save)} icon={faTrashAlt}/>
                                     </td>
@@ -91,6 +88,7 @@ const Saves = ({serverStatus}) => {
                     </div>
                 }
             />
+            <CopySaveDialog save={saveToCopy} close={() => setSaveToCopy(null)} onSuccess={updateList}/>
         </>
     )
 }

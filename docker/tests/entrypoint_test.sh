@@ -1,0 +1,290 @@
+#!/bin/bash
+# Unit tests for docker/entrypoint.sh. Plain bash, needs jq. No root, no network, no container:
+# the entrypoint is sourced (FSM_ENTRYPOINT_LIB=1) and external commands are stubbed.
+# Usage: docker/tests/entrypoint_test.sh [test_name ...]
+HERE=$(cd "$(dirname "$0")" && pwd)
+ENTRYPOINT=$HERE/../entrypoint.sh
+DOCKER_DIR=$HERE/..
+PASS=0
+FAIL=0
+FAILED=()
+
+fail() { echo "    ASSERT FAILED: $*"; return 1; }
+assert_eq() { [ "$1" = "$2" ] || fail "${3:-values differ}: expected '$2', got '$1'"; }
+assert_contains() { case "$1" in *"$2"*) ;; *) fail "expected output to contain '$2', got: $1";; esac; }
+assert_not_contains() { case "$1" in *"$2"*) fail "expected output NOT to contain '$2', got: $1";; esac; }
+assert_file() { [ -e "$1" ] || fail "missing $1"; }
+assert_no_file() { [ ! -e "$1" ] || fail "unexpected $1"; }
+
+# --- fixture: fresh temp dirs, entrypoint sourced, commands stubbed -------------------------
+setup() {
+    T=$(mktemp -d)
+    export FSM_ENTRYPOINT_LIB=1
+    . "$ENTRYPOINT"
+    unset FSM_ENTRYPOINT_LIB
+    FSM_DATA=$T/fsm-data
+    FACTORIO_DIR=$T/factorio
+    FSM_APP_DIR=$T/fsm
+    MOUNTINFO=$T/mountinfo
+    CALLS=$T/calls
+    mkdir -p "$FSM_DATA" "$FACTORIO_DIR" "$FSM_APP_DIR"
+    : >"$MOUNTINFO"; : >"$CALLS"
+    cp "$HERE/../../conf.json.example" "$FSM_APP_DIR/conf.json"
+    TARBALL_TMP=$T
+    # stubs (shell functions win over commands)
+    curl() {
+        local out="" a
+        while [ $# -gt 0 ]; do
+            case "$1" in --output) out=$2; shift ;; esac
+            a="$a $1"; shift
+        done
+        case "$a" in
+            *latest-releases*)
+                echo "curl-api" >>"$CALLS"
+                [ -n "$STUB_API_FAIL" ] && return 22
+                echo '{"stable":{"headless":"2.0.60"},"experimental":{"headless":"2.0.61"}}'
+                ;;
+            *get-download*)
+                echo "curl-download $a" >>"$CALLS"
+                [ -n "$STUB_DL_FAIL" ] && return 22
+                echo data >"$out"
+                ;;
+        esac
+    }
+    tar() { echo "tar $*" >>"$CALLS"; }
+    chown() { echo "chown $*" >>"$CALLS"; [ -z "$STUB_CHOWN_FAIL" ]; }
+    id() { echo "${STUB_UID:-0}"; }
+    # install_game writes its tarball to /tmp; keep the test hermetic
+    rm() { command rm "${@/#\/tmp\//$T/}"; }
+}
+teardown() { command rm -rf "$T"; }
+set_installed() { mkdir -p "$FACTORIO_DIR/data/base"; echo "{\"version\":\"$1\"}" >"$FACTORIO_DIR/data/base/info.json"; }
+calls() { cat "$CALLS"; }
+
+# --- warn_if_not_mounted ---------------------------------------------------------------------
+test_warn_when_not_mounted() {
+    echo "36 25 0:30 / /proc rw - proc proc rw" >"$MOUNTINFO"
+    out=$(warn_if_not_mounted)
+    assert_contains "$out" "WARNING: $FSM_DATA is not a mounted volume" &&
+    assert_not_contains "$out" "anonymous"
+}
+test_warn_when_anonymous_volume() {
+    h=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+    echo "719 915 253:0 /containers/storage/volumes/$h/_data $FSM_DATA rw - ext4 /dev/x rw" >"$MOUNTINFO"
+    out=$(warn_if_not_mounted)
+    assert_contains "$out" "is an anonymous volume" && assert_not_contains "$out" "not a mounted volume"
+}
+test_anonymous_volume_docker_layout() {
+    h=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+    echo "719 915 8:1 /var/lib/docker/volumes/$h/_data $FSM_DATA rw - ext4 /dev/sda1 rw" >"$MOUNTINFO"
+    assert_contains "$(warn_if_not_mounted)" "anonymous volume"
+}
+test_no_warning_for_named_volume() {
+    echo "719 915 8:1 /var/lib/docker/volumes/fsm-data/_data $FSM_DATA rw - ext4 /dev/sda1 rw" >"$MOUNTINFO"
+    assert_eq "$(warn_if_not_mounted)" ""
+}
+test_no_warning_for_bind_mount() {
+    echo "719 915 8:1 /srv/fsm-data $FSM_DATA rw - ext4 /dev/sda1 rw" >"$MOUNTINFO"
+    assert_eq "$(warn_if_not_mounted)" ""
+}
+test_warn_missing_mountinfo_file() {
+    MOUNTINFO=$T/does-not-exist
+    assert_contains "$(warn_if_not_mounted)" "not a mounted volume"
+}
+
+# --- init_config / migrate_data_paths --------------------------------------------------------
+test_init_config_data_paths_and_rcon() {
+    RCON_PASS=secret123 init_config >/dev/null
+    assert_eq "$(jq -r .rcon_pass "$FSM_DATA/conf.json")" secret123 &&
+    assert_eq "$(jq -r .sq_lite_database_file "$FSM_DATA/conf.json")" "$FSM_DATA/sqlite.db" &&
+    assert_eq "$(jq -r .log_file "$FSM_DATA/conf.json")" "$FSM_DATA/factorio-server-manager.log"
+}
+test_migrate_adds_keys_to_old_conf() {
+    echo '{"rcon_pass":"x","server_port":"80"}' >"$FSM_DATA/conf.json"
+    out=$(migrate_data_paths)
+    assert_eq "$(jq -r .factorio_credentials_file "$FSM_DATA/conf.json")" "$FSM_DATA/factorio.auth" &&
+    assert_eq "$(jq -r .mod_pack_dir "$FSM_DATA/conf.json")" "$FSM_DATA/mod_packs" &&
+    assert_eq "$(jq -r .rcon_pass "$FSM_DATA/conf.json")" x "other keys kept" &&
+    assert_contains "$out" "now point into"
+}
+test_migrate_idempotent_and_quiet() {
+    echo '{"rcon_pass":"x"}' >"$FSM_DATA/conf.json"
+    migrate_data_paths >/dev/null
+    before=$(cat "$FSM_DATA/conf.json")
+    out=$(migrate_data_paths)
+    assert_eq "$out" "" "second run must be silent" && assert_eq "$(cat "$FSM_DATA/conf.json")" "$before"
+}
+test_migrate_keeps_user_values_and_does_not_copy() {
+    echo '{"factorio_credentials_file":"/custom/f.auth","mod_pack_dir":"/custom/packs"}' >"$FSM_DATA/conf.json"
+    echo old >"$FSM_APP_DIR/factorio.auth"; mkdir "$FSM_APP_DIR/mod_packs"
+    migrate_data_paths >/dev/null
+    assert_eq "$(jq -r .factorio_credentials_file "$FSM_DATA/conf.json")" /custom/f.auth &&
+    assert_eq "$(jq -r .mod_pack_dir "$FSM_DATA/conf.json")" /custom/packs &&
+    assert_no_file "$FSM_DATA/factorio.auth" && assert_no_file "$FSM_DATA/mod_packs"
+}
+test_migrate_copies_old_files() {
+    echo '{"rcon_pass":"x"}' >"$FSM_DATA/conf.json"
+    echo '{"username":"old"}' >"$FSM_APP_DIR/factorio.auth"
+    mkdir -p "$FSM_APP_DIR/mod_packs/pack1"; echo hi >"$FSM_APP_DIR/mod_packs/pack1/f.txt"
+    out=$(migrate_data_paths)
+    assert_eq "$(cat "$FSM_DATA/factorio.auth")" '{"username":"old"}' &&
+    assert_eq "$(cat "$FSM_DATA/mod_packs/pack1/f.txt")" hi &&
+    assert_contains "$out" "migrated" &&
+    assert_file "$FSM_APP_DIR/factorio.auth" "old copy is left in place"
+}
+test_migrate_never_overwrites() {
+    echo '{"rcon_pass":"x"}' >"$FSM_DATA/conf.json"
+    echo new >"$FSM_DATA/factorio.auth"; mkdir -p "$FSM_DATA/mod_packs/mine"
+    echo old >"$FSM_APP_DIR/factorio.auth"; mkdir -p "$FSM_APP_DIR/mod_packs/theirs"
+    migrate_data_paths >/dev/null
+    assert_eq "$(cat "$FSM_DATA/factorio.auth")" new &&
+    assert_file "$FSM_DATA/mod_packs/mine" && assert_no_file "$FSM_DATA/mod_packs/theirs"
+}
+
+# --- install_game / version skip -------------------------------------------------------------
+test_skip_download_explicit_version_matches() {
+    set_installed 2.0.60; FACTORIO_VERSION=2.0.60
+    out=$(install_game); rc=$?
+    assert_eq $rc 0 && assert_contains "$out" "skipping download" &&
+    assert_not_contains "$(calls)" "curl-download" && assert_not_contains "$(calls)" "curl-api"
+}
+test_skip_download_stable_resolves_to_installed() {
+    set_installed 2.0.60; FACTORIO_VERSION=stable
+    out=$(install_game)
+    assert_contains "$out" "skipping download" && assert_not_contains "$(calls)" "curl-download"
+}
+test_latest_uses_experimental_version() {
+    set_installed 2.0.61; FACTORIO_VERSION=latest
+    out=$(install_game)
+    assert_contains "$out" "skipping download" && assert_not_contains "$(calls)" "curl-download"
+}
+test_download_when_stable_is_newer() {
+    set_installed 2.0.50; FACTORIO_VERSION=stable
+    install_game >/dev/null
+    assert_contains "$(calls)" "curl-download" && assert_contains "$(calls)" "tar -xf" &&
+    assert_contains "$(calls)" "-C $T"
+}
+test_download_when_explicit_version_differs() {
+    set_installed 2.0.60; FACTORIO_VERSION=2.0.61
+    out=$(install_game)
+    assert_contains "$out" "Installing Factorio 2.0.61 (installed: 2.0.60)" && assert_contains "$(calls)" "get-download/2.0.61/headless"
+}
+test_download_when_nothing_installed() {
+    FACTORIO_VERSION=stable
+    out=$(install_game)
+    assert_contains "$out" "installed: none" && assert_contains "$(calls)" "curl-download"
+}
+test_api_failure_keeps_installed() {
+    set_installed 2.0.50; FACTORIO_VERSION=stable; STUB_API_FAIL=1
+    out=$(install_game); rc=$?
+    assert_eq $rc 0 && assert_contains "$out" "keeping installed 2.0.50" && assert_not_contains "$(calls)" "curl-download"
+}
+test_download_failure_keeps_installed() {
+    set_installed 2.0.50; FACTORIO_VERSION=2.0.61; STUB_DL_FAIL=1
+    install_game >/dev/null; rc=$?
+    assert_eq $rc 0 && assert_not_contains "$(calls)" "tar -xf"
+}
+test_download_failure_without_install_fails() {
+    FACTORIO_VERSION=2.0.61; STUB_DL_FAIL=1
+    out=$(install_game); rc=$?
+    assert_eq $rc 1 && assert_contains "$out" "ERROR: downloading Factorio" && assert_not_contains "$(calls)" "tar -xf"
+}
+test_installed_version_reads_info_json() {
+    set_installed 1.2.3
+    assert_eq "$(installed_version)" 1.2.3 &&
+    command rm "$FACTORIO_DIR/data/base/info.json" && assert_eq "$(installed_version)" ""
+}
+
+# --- PUID / PGID -----------------------------------------------------------------------------
+test_default_runs_as_root_unchanged() {
+    STUB_UID=0 PUID=0 PGID=0
+    ! drop_privileges_wanted || fail "PUID=PGID=0 must not drop privileges"
+}
+test_puid_triggers_drop_when_root() {
+    STUB_UID=0 PUID=1000 PGID=1000; drop_privileges_wanted || fail "expected drop"
+}
+test_pgid_only_triggers_drop() {
+    STUB_UID=0 PUID=0 PGID=1000; drop_privileges_wanted || fail "expected drop"
+}
+test_no_drop_when_already_non_root() {
+    STUB_UID=1000 PUID=1000 PGID=1000
+    ! drop_privileges_wanted || fail "already non-root: nothing to drop"
+}
+test_ids_numeric_validation() {
+    PUID=1000 PGID=1000; ids_are_numeric || fail "numeric rejected"
+    PUID=abc PGID=1000; ! ids_are_numeric || fail "alpha PUID accepted"
+    PUID=1000 PGID="1 2"; ! ids_are_numeric || fail "space accepted"
+    PUID='$(x)' PGID=1; ! ids_are_numeric || fail "shell syntax accepted"
+}
+test_fix_ownership_chowns_foreign_dirs() {
+    PUID=$(( $(command id -u) + 1 )) PGID=$(( $(command id -g) + 1 ))
+    out=$(fix_ownership); c=$(calls)
+    for d in "$FSM_DATA" "$FACTORIO_DIR/saves" "$FACTORIO_DIR/mods" "$FACTORIO_DIR/config"; do
+        assert_contains "$c" "chown -R $PUID:$PGID $d" || return 1
+    done
+    assert_contains "$c" "chown $PUID:$PGID $FACTORIO_DIR" && assert_contains "$c" "chown $PUID:$PGID $FSM_APP_DIR"
+}
+test_fix_ownership_skips_recursive_when_owned() {
+    PUID=$(command id -u) PGID=$(command id -g)
+    mkdir -p "$FACTORIO_DIR/saves" "$FACTORIO_DIR/mods" "$FACTORIO_DIR/config" "$FACTORIO_DIR/data"
+    fix_ownership >/dev/null
+    assert_not_contains "$(calls)" "chown -R"
+}
+test_fix_ownership_game_files_recursive_when_root_installed() {
+    PUID=$(( $(command id -u) + 1 )) PGID=$(command id -g)
+    mkdir -p "$FACTORIO_DIR/data"
+    fix_ownership >/dev/null
+    assert_contains "$(calls)" "chown -R $PUID:$PGID $FACTORIO_DIR"$'\n'
+}
+test_fix_ownership_fails_when_chown_fails() {
+    PUID=$(( $(command id -u) + 1 )) PGID=$(command id -g) STUB_CHOWN_FAIL=1
+    out=$( (fix_ownership) ); rc=$?
+    assert_eq $rc 1 && assert_contains "$out" "ERROR: cannot chown"
+}
+
+# --- static checks of the image definition (TZ, volumes, compatibility) ----------------------
+test_dockerfiles_install_tzdata_for_TZ() {
+    for f in Dockerfile Dockerfile-local; do
+        grep -q "tzdata" "$DOCKER_DIR/$f" || fail "$f does not install tzdata" || return 1
+    done
+}
+test_dockerfiles_declare_original_volumes() {
+    for f in Dockerfile Dockerfile-local; do
+        grep -qx "VOLUME /opt/fsm-data /opt/factorio/saves /opt/factorio/mods /opt/factorio/config" "$DOCKER_DIR/$f" ||
+            fail "$f VOLUME line missing/changed" || return 1
+    done
+}
+test_dockerfiles_keep_ports_env_entrypoint() {
+    for f in Dockerfile Dockerfile-local; do
+        grep -q "EXPOSE 80/tcp 34197/udp" "$DOCKER_DIR/$f" && grep -q 'FACTORIO_VERSION=stable' "$DOCKER_DIR/$f" &&
+            grep -q 'ENTRYPOINT \["/opt/entrypoint.sh"\]' "$DOCKER_DIR/$f" || fail "$f changed ports/env/entrypoint" || return 1
+    done
+}
+test_dockerfiles_base_image_arg_default_ubuntu() {
+    for f in Dockerfile Dockerfile-local; do
+        grep -qx "ARG BASE_IMAGE=ubuntu" "$DOCKER_DIR/$f" && grep -qx 'FROM ${BASE_IMAGE}' "$DOCKER_DIR/$f" ||
+            fail "$f base image arg" || return 1
+    done
+}
+test_compose_files_no_old_modpack_mount() {
+    for f in docker-compose.yaml docker-compose.simple.yaml; do
+        ! grep -q "/opt/fsm/mod_packs" "$DOCKER_DIR/$f" || fail "$f still mounts /opt/fsm/mod_packs" || return 1
+        grep -q ":/opt/fsm-data" "$DOCKER_DIR/$f" || fail "$f lost the /opt/fsm-data mapping" || return 1
+    done
+}
+test_entrypoint_defaults_unchanged() {
+    # production paths and the exec line must keep working for existing compose setups
+    grep -qx 'FSM_DATA=/opt/fsm-data' "$ENTRYPOINT" && grep -qx 'FACTORIO_DIR=/opt/factorio' "$ENTRYPOINT" &&
+    grep -qx 'FSM_APP_DIR=/opt/fsm' "$ENTRYPOINT" && grep -qx 'MOUNTINFO=/proc/self/mountinfo' "$ENTRYPOINT" &&
+    grep -q -- '--conf $FSM_DATA/conf.json --dir $FACTORIO_DIR "$@"' "$ENTRYPOINT" || fail "entrypoint defaults changed"
+}
+
+# --- runner ----------------------------------------------------------------------------------
+if [ $# -gt 0 ]; then TESTS=("$@"); else TESTS=($(declare -F | awk '{print $3}' | grep '^test_')); fi
+for t in "${TESTS[@]}"; do
+    out=$( ( setup; trc=0; "$t" || trc=$?; teardown; exit $trc ) 2>&1 ); rc=$?
+    if [ $rc -eq 0 ]; then PASS=$((PASS+1)); echo "ok   $t"
+    else FAIL=$((FAIL+1)); FAILED+=("$t"); echo "FAIL $t"; echo "$out" | sed 's/^/    /'; fi
+done
+echo "$PASS passed, $FAIL failed"
+[ $FAIL -eq 0 ]

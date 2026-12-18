@@ -20,8 +20,10 @@ func main() {
 	// Initialize Factorio Server struct
 	err := factorio.NewFactorioServer()
 	if err != nil {
-		log.Printf("Error occurred during Server initialization: %v\n", err)
-		return
+		// keep the web UI up, so the problem is visible and fixable (e.g. a wrong
+		// factorio dir or binary) instead of the process vanishing
+		log.Printf("ERROR: could not initialize the Factorio server: %v", err)
+		log.Printf("ERROR: check the factorio dir (%s) and binary (%s); starting the web UI without a usable Factorio server", config.FactorioDir, config.FactorioBinary)
 	}
 
 	// Initialize authentication system
@@ -30,7 +32,12 @@ func main() {
 	// Initialize HTTP router -- also initializes websocket
 	router := api.NewRouter()
 
-	log.Printf("Starting server on: %s:%s", config.ServerIP, config.ServerPort)
-	log.Fatal(http.ListenAndServe(config.ServerIP+":"+config.ServerPort, router))
+	addr := config.ServerIP + ":" + config.ServerPort
+	if config.TLSEnabled() {
+		log.Printf("Starting HTTPS server on: %s", addr)
+		log.Fatal(http.ListenAndServeTLS(addr, config.TLSCert, config.TLSKey, router))
+	}
+	log.Printf("Starting server on: %s", addr)
+	log.Fatal(http.ListenAndServe(addr, router))
 
 }
