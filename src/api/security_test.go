@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/textproto"
 	"os"
+	"runtime"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -298,6 +299,9 @@ func TestModUploadFileNames(t *testing.T) {
 	for _, route := range []string{"/api/mods/upload", "/api/mods/packs/test/mod/upload"} {
 		for _, name := range []string{"..\\..\\outside\\evil.zip", "..\\evil.zip", "C:\\evil.zip", "a\\b.zip", "x.txt", "x"} {
 			rec := s.upload(t, route, "mod_file", name, zipData)
+			if runtime.GOOS == "windows" && strings.Contains(name, "\\") {
+				continue // mime/multipart reduces backslash names to their base name on Windows
+			}
 			assert.GreaterOrEqual(t, rec.Code, 400, "%s %q: %s", route, name, rec.Body.String())
 			assert.Less(t, rec.Code, 500, "%s %q: %s", route, name, rec.Body.String())
 		}
@@ -344,6 +348,9 @@ func TestSaveHandlers(t *testing.T) {
 
 	for _, name := range []string{"..\\..\\outside\\secret.zip", "..\\x.zip", "C:\\x.zip", "a\\b.zip"} {
 		rec = s.upload(t, "/api/saves/upload", "savefile", name, []byte("x"))
+		if runtime.GOOS == "windows" {
+			continue // mime/multipart reduces backslash names to their base name on Windows
+		}
 		assert.Equal(t, http.StatusBadRequest, rec.Code, "name %q: %s", name, rec.Body.String())
 	}
 	rec = s.upload(t, "/api/saves/upload", "savefile", "x.txt", []byte("x"))
