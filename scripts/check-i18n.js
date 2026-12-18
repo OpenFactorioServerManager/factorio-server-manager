@@ -30,6 +30,8 @@ const flatten = (obj, prefix = "", out = {}) => {
 
 const placeholders = (s) => [...String(s).matchAll(/{{\s*([\w.]+)\s*}}/g)].map(m => m[1]).sort().join(",");
 
+const tags = (s) => [...String(s).matchAll(/<\/?\s*(\w+)\s*\/?>/g)].map(m => m[0].replace(/\s+/g, "")).sort().join(",");
+
 const files = fs.readdirSync(localesDir).filter(f => f.endsWith(".json")).sort();
 if (!files.includes("en.json")) {
     console.error("ui/App/locales/en.json is missing");
@@ -50,6 +52,11 @@ for (const [lang, dict] of Object.entries(locales)) {
     if (lang === "en") continue;
     for (const key of Object.keys(en)) {
         if (!(key in dict)) errors.push(`${lang}.json: missing key "${key}"`);
+    }
+    for (const key of Object.keys(dict)) {
+        if (key in en && tags(dict[key]) !== tags(en[key])) {
+            errors.push(`${lang}.json: "${key}" uses different markup tags (<0>, <code>, ...) than en.json`);
+        }
     }
     for (const key of Object.keys(dict)) {
         if (!(key in en)) errors.push(`${lang}.json: key "${key}" does not exist in en.json`);

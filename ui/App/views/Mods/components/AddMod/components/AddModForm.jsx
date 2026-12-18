@@ -112,7 +112,7 @@ const AddModForm = ({setIsFactorioAuthenticated, fuse, refetchInstalledMods}) =>
                 { typeof fuse !== "undefined"
                     ? <Input register={register('mod',{required: true})} hasAutoComplete={false} onKeyDown={handleKeyDown}/>
                     : <div className="border border-gray-medium w-full py-2 px-3 text-white">
-                        <FontAwesomeIcon icon={faSpinner} spin={true}/>{t("mods.add_mod.loading_mod_list")}<LinkModPortal/>
+                        <FontAwesomeIcon icon={faSpinner} spin={true} className="mr-2"/>{t("mods.add_mod.loading_mod_list")}<LinkModPortal/>
                     </div>
                 }
                 {suggestedMods.length > 0 &&

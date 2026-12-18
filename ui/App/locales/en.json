@@ -20,7 +20,7 @@
     "FSM_administration": "FSM Administration",
     "main_title": "Factorio Server Manager",
     "server_settings": {
-        "title": "Server settings",
+        "title": "Server Settings",
         "admins": "Admins",
         "name": "Name",
         "description": "Description",

@@ -26,6 +26,7 @@ i18n
         load: "languageOnly",
         fallbackLng: "en",
         detection: {
+            convertDetectedLanguage: (lng) => lng.split("-")[0],
             // the choice is saved in localStorage (key "i18nextLng")
             order: ["localStorage", "navigator"],
             caches: ["localStorage"],

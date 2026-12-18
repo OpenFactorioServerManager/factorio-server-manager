@@ -84,7 +84,7 @@ const ServerSettings = () => {
     };
     const helpFor = key => {
         const name = (commentNames[key] || [key]).find(n => settings?.["_comment_" + n] != null);
-        return name ? helps[name] : null;
+        return name ? (helps[name] ?? settings["_comment_" + name]) : null;
     };
 
     const fetchSettings = async () => {

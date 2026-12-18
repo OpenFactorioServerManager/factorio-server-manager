@@ -26,7 +26,6 @@ const GameSettings = () => {
                 <>
                     {settingsCategories && Object.keys(settingsCategories).map(key => {
                         const settings = settingsCategories[key];
-                        console.log(settingsCategories)
                         return (
                             <div key={key}>
                                 <h1 className="mb-1 text-lg text-dirty-white">{key}</h1>
