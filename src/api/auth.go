@@ -1,10 +1,13 @@
 package api
 
 import (
+	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"strings"
 
@@ -65,15 +68,22 @@ func SetupAuth() {
 
 	config := bootstrap.GetConfig()
 
-	cookieEncryptionKey, err := base64.StdEncoding.DecodeString(config.CookieEncryptionKey)
+	sessionStore, err = newSessionStore(config)
 	if err != nil {
 		log.Printf("Error decoding base64 cookie encryption key: %s", err)
 		panic(err)
 	}
-	sessionStore = sessions.NewCookieStore(cookieEncryptionKey)
-	sessionStore.Options = &sessions.Options{
-		Path:   "/",
-		Secure: config.Secure,
+
+	authCfg, err = newAuthSettings(config)
+	if err != nil {
+		log.Printf("Invalid authentication settings: %s", err)
+		panic(err)
+	}
+	switch authCfg.mode {
+	case bootstrap.AuthModeNone:
+		log.Println("!!! WARNING: auth_mode is \"none\": ANYONE who can reach this server has full control (saves, mods, server, console). Only use this on a trusted network or behind another access control. !!!")
+	case bootstrap.AuthModeProxy:
+		log.Printf("Auth mode proxy: trusting header %q from %v", authCfg.header, config.ProxyTrustedCIDRs)
 	}
 
 	auth.db, err = gorm.Open(sqlite.Open(config.SQLiteDatabaseFile), nil)
@@ -94,30 +104,61 @@ func SetupAuth() {
 		panic(err)
 	}
 
-	auth.ensureAdminExists()
-
-	var userCount int64
-	auth.db.Model(&User{}).Count(&userCount)
-
-	if userCount == 0 {
-		// no user created yet, create a default one
-		var password = bootstrap.GenerateRandomPassword()
-
-		var user User
-		user.Username = "admin"
-		user.Password = password
-		user.Role = RoleAdmin
-
-		err := auth.addUser(user)
-		if err != nil {
+	if authCfg.isLocal() {
+		if _, err := auth.ensureLocalAdmin(); err != nil {
 			log.Printf("Error adding admin user to db: %s", err)
 			panic(err)
 		}
-
-		log.Println("Created default admin user. Please change it's password as soon as possible.")
-		log.Printf("Username: %s", user.Username)
-		log.Printf("Password: %s", password)
 	}
+}
+
+// newSessionStore builds the cookie store; the Secure flag is set when
+// configured or whenever the manager serves HTTPS itself.
+func newSessionStore(config bootstrap.Config) (*sessions.CookieStore, error) {
+	key, err := base64.StdEncoding.DecodeString(config.CookieEncryptionKey)
+	if err != nil {
+		return nil, err
+	}
+	store := sessions.NewCookieStore(key)
+	store.Options = &sessions.Options{
+		Path:   "/",
+		Secure: config.CookieSecure(),
+	}
+	return store, nil
+}
+
+// ensureLocalAdmin makes sure somebody can log in with a password and manage
+// users. Users created from a proxy header have an empty password and never
+// count: they cannot log in locally. It returns the generated password, or ""
+// when no default admin had to be created.
+func (a *Auth) ensureLocalAdmin() (string, error) {
+	var loginUsers int64
+	if err := a.db.Model(&User{}).Where("password <> ?", "").Count(&loginUsers).Error; err != nil {
+		return "", err
+	}
+	if loginUsers > 0 {
+		a.ensureAdminExists()
+		return "", nil
+	}
+
+	password := bootstrap.GenerateRandomPassword()
+	var err error
+	if exists, _ := a.hasUser("admin"); exists {
+		// left over from proxy mode: give it a password (and make sure it is an admin)
+		if err = a.changePassword("admin", password); err == nil {
+			err = a.db.Model(&User{}).Where("username = ?", "admin").Update("role", RoleAdmin).Error
+		}
+	} else {
+		err = a.addUser(User{Username: "admin", Password: password, Role: RoleAdmin})
+	}
+	if err != nil {
+		return "", err
+	}
+
+	log.Println("Created default admin user. Please change it's password as soon as possible.")
+	log.Printf("Username: %s", "admin")
+	log.Printf("Password: %s", password)
+	return password, nil
 }
 
 func (a *Auth) checkPassword(username, password string) error {
@@ -162,8 +203,23 @@ func (u User) IsAdmin() bool {
 	return u.Role == RoleAdmin
 }
 
-// currentUser returns the user belonging to the session of the request.
+// anonymousAdmin is the synthetic user of auth mode none: nobody logs in, so
+// everybody acts as an administrator (decided by the same IsAdmin helper).
+var anonymousAdmin = User{Username: "anonymous", Role: RoleAdmin}
+
+// currentUser returns the user making the request: the synthetic admin in auth
+// mode none, the user verified by AuthMiddleware (session or proxy header), or
+// as a fallback the user of the session cookie (local mode only).
 func currentUser(r *http.Request) (User, error) {
+	if authCfg.mode == bootstrap.AuthModeNone {
+		return anonymousAdmin, nil
+	}
+	if name := currentUsername(r); name != "" {
+		return auth.getUser(name)
+	}
+	if !authCfg.isLocal() {
+		return User{}, errors.New("not authenticated")
+	}
 	session, err := sessionStore.Get(r, "authentication")
 	if err != nil {
 		return User{}, err
@@ -204,9 +260,11 @@ func (a *Auth) deleteUser(username string) error {
 			return err
 		}
 
-		if user.IsAdmin() {
+		// admins without a password (created from a proxy header) cannot log in, so
+		// they do not count as remaining administrators
+		if user.IsAdmin() && user.Password != "" {
 			var admins int64
-			if err := tx.Model(&User{}).Where("role = ?", RoleAdmin).Count(&admins).Error; err != nil {
+			if err := tx.Model(&User{}).Where("role = ? AND password <> ?", RoleAdmin, "").Count(&admins).Error; err != nil {
 				log.Printf("Error counting admin users: %s", err)
 				return err
 			}
@@ -225,15 +283,17 @@ func (a *Auth) deleteUser(username string) error {
 
 // ensureAdminExists makes sure an install with users but no admin (e.g. migrated
 // from an older version) does not end up locked out: the oldest user becomes admin.
+// Only users that can log in with a password count and can be promoted; a
+// passwordless proxy user must never be the only admin of a local install.
 func (a *Auth) ensureAdminExists() {
 	var admins, total int64
-	a.db.Model(&User{}).Where("role = ?", RoleAdmin).Count(&admins)
-	a.db.Model(&User{}).Count(&total)
+	a.db.Model(&User{}).Where("role = ? AND password <> ?", RoleAdmin, "").Count(&admins)
+	a.db.Model(&User{}).Where("password <> ?", "").Count(&total)
 	if admins > 0 || total == 0 {
 		return
 	}
 	var first User
-	if err := a.db.Order("id asc").Take(&first).Error; err != nil {
+	if err := a.db.Where("password <> ?", "").Order("id asc").Take(&first).Error; err != nil {
 		log.Printf("Error finding user to promote: %s", err)
 		return
 	}
@@ -335,9 +395,164 @@ func (a *Auth) changePassword(username, password string) error {
 	return nil
 }
 
+type ctxKey int
+
+const usernameCtxKey ctxKey = 0
+
+// authSettings is the runtime authentication policy derived from the config.
+type authSettings struct {
+	mode    string
+	header  string
+	trusted []*net.IPNet
+}
+
+var authCfg = authSettings{mode: bootstrap.AuthModeLocal}
+
+func newAuthSettings(config bootstrap.Config) (authSettings, error) {
+	s := authSettings{mode: config.AuthMode, header: config.ProxyAuthHeader}
+	if s.mode == "" {
+		s.mode = bootstrap.AuthModeLocal
+	}
+	nets, err := bootstrap.ParseCIDRs(config.ProxyTrustedCIDRs)
+	if err != nil {
+		return s, err
+	}
+	s.trusted = nets
+	if s.mode == bootstrap.AuthModeProxy && len(nets) == 0 {
+		return s, errors.New("auth mode proxy requires proxy_trusted_cidrs")
+	}
+	return s, nil
+}
+
+// isLocal reports whether the login form / local user database is in use.
+func (s authSettings) isLocal() bool { return s.mode == bootstrap.AuthModeLocal }
+
+// fromTrustedProxy checks the direct peer address of the request. Forwarded
+// headers are deliberately ignored: the peer itself must be the proxy.
+func (s authSettings) fromTrustedProxy(r *http.Request) bool {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return false
+	}
+	for _, n := range s.trusted {
+		if n.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+// validProxyUsername rejects empty, overlong and control-character names.
+func validProxyUsername(name string) bool {
+	if name == "" || len(name) > 128 {
+		return false
+	}
+	for _, c := range name {
+		if c < 0x20 || c == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+// ensureProxyUser maps a proxy supplied username to a user record, creating
+// it on first sight. Everybody the proxy lets through is trusted to manage the
+// server, so new users get the admin role; their password is random and
+// empty (unusable) password; local login is disabled in proxy mode anyway.
+func (a *Auth) ensureProxyUser(username string) error {
+	has, err := a.hasUser(username)
+	if err != nil {
+		return err
+	}
+	if has {
+		return nil
+	}
+	// addUser would store a bcrypt hash of ""; keep the hash empty so no password works
+	err = a.addUserWithHash(User{Username: username, Password: "", Role: RoleAdmin})
+	if err != nil {
+		// a concurrent request may have created it in the meantime
+		if has, err2 := a.hasUser(username); err2 == nil && has {
+			return nil
+		}
+		return err
+	}
+	log.Printf("Created user %q from proxy header", username)
+	return nil
+}
+
+// currentUsername returns the authenticated username of a request that passed
+// AuthMiddleware. It is empty in auth mode none.
+func currentUsername(r *http.Request) string {
+	name, _ := r.Context().Value(usernameCtxKey).(string)
+	return name
+}
+
+// localOnly rejects handlers that only make sense with the local user database.
+func localOnly(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !authCfg.isLocal() {
+			http.Error(w, "not available in auth mode "+authCfg.mode, http.StatusForbidden)
+			return
+		}
+		next(w, r)
+	}
+}
+
+// crossSite reports a state-changing browser request initiated by another site.
+func crossSite(r *http.Request) bool {
+	if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions {
+		return false
+	}
+	return r.Header.Get("Sec-Fetch-Site") == "cross-site"
+}
+
+// proxyUnauthorized answers 401 with JSON telling the frontend that the
+// reverse proxy did not authenticate this request.
+func proxyUnauthorized(w http.ResponseWriter, reason string) {
+	w.Header().Set("Content-Type", "application/json;charset=UTF-8")
+	w.WriteHeader(http.StatusUnauthorized)
+	_ = json.NewEncoder(w).Encode(map[string]string{
+		"auth_mode": bootstrap.AuthModeProxy,
+		"header":    authCfg.header,
+		"reason":    reason,
+	})
+}
+
 // middleware function, that will be called for every request, that has to be authorized
 func AuthMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !authCfg.isLocal() && crossSite(r) {
+			http.Error(w, "cross-site request rejected", http.StatusForbidden)
+			return
+		}
+		switch authCfg.mode {
+		case bootstrap.AuthModeNone:
+			next.ServeHTTP(w, r)
+			return
+		case bootstrap.AuthModeProxy:
+			if !authCfg.fromTrustedProxy(r) {
+				// never honor the header from anybody else
+				log.Printf("Rejected request %s %s from untrusted address %s (auth mode proxy)", r.Method, r.RequestURI, r.RemoteAddr)
+				proxyUnauthorized(w, "untrusted_peer")
+				return
+			}
+			username := strings.TrimSpace(r.Header.Get(authCfg.header))
+			if !validProxyUsername(username) {
+				proxyUnauthorized(w, "missing_header")
+				return
+			}
+			if err := auth.ensureProxyUser(username); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), usernameCtxKey, username)))
+			return
+		}
+
 		session, err := sessionStore.Get(r, "authentication")
 		if err != nil {
 			if session != nil {
@@ -351,20 +566,20 @@ func AuthMiddleware(next http.Handler) http.Handler {
 			return
 		}
 
-		username, ok := session.Values["username"]
+		username, ok := session.Values["username"].(string)
 		if !ok {
 			http.Error(w, "Could not read username from sessioncookie", http.StatusUnauthorized)
 			return
 		}
 
-		hasUser, err := auth.hasUser(username.(string))
+		hasUser, err := auth.hasUser(username)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
 
 		if hasUser {
-			next.ServeHTTP(w, r)
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), usernameCtxKey, username)))
 		} else {
 			log.Printf("Unauthenticated request %s %s %s", r.Method, r.Host, r.RequestURI)
 			http.Redirect(w, r, "/login", http.StatusSeeOther)

@@ -65,7 +65,7 @@ func NewRouter() *mux.Router {
 	mainRouter.Path("/api/login").
 		Methods("POST").
 		Name("LoginUser").
-		HandlerFunc(LoginUser)
+		HandlerFunc(localOnly(LoginUser))
 
 	// Route for initializing websocket connection
 	// Clients connecting to /ws establish websocket connection by upgrading
@@ -229,25 +229,25 @@ var apiRoutes = Routes{
 		"ListUsers",
 		"GET",
 		"/user/list",
-		RequireAdmin(ListUsers),
+		RequireAdmin(localOnly(ListUsers)),
 		false,
 	}, {
 		"AddUser",
 		"POST",
 		"/user/add",
-		RequireAdmin(AddUser),
+		RequireAdmin(localOnly(AddUser)),
 		false,
 	}, {
 		"RemoveUser",
 		"POST",
 		"/user/remove",
-		RequireAdmin(RemoveUser),
+		RequireAdmin(localOnly(RemoveUser)),
 		false,
 	}, {
 		"ChangePassword",
 		"POST",
 		"/user/password",
-		ChangePassword,
+		localOnly(ChangePassword),
 		false,
 	}, {
 		"GetServerSettings",

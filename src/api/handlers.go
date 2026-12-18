@@ -615,8 +615,14 @@ func LogoutUser(w http.ResponseWriter, r *http.Request) {
 	resp = "User logged out successfully."
 }
 
+// currentLoginResponse is the answer of /api/user/status. AuthMode lets the
+// frontend hide logout and password change where they are meaningless.
+type currentLoginResponse struct {
+	User
+	AuthMode string `json:"auth_mode"`
+}
+
 func GetCurrentLogin(w http.ResponseWriter, r *http.Request) {
-	var err error
 	var resp interface{}
 
 	// add resp to the response
@@ -626,14 +632,7 @@ func GetCurrentLogin(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json;charset=UTF-8")
 
-	session, resp, err := ReadSessionStore(w, r, "authentication")
-	if err != nil {
-		return
-	}
-
-	username := session.Values["username"].(string)
-
-	user, err := auth.getUser(username)
+	user, err := currentUser(r)
 	if err != nil {
 		resp = fmt.Sprintf("Error getting user: %s", err)
 		log.Println(resp)
@@ -643,7 +642,7 @@ func GetCurrentLogin(w http.ResponseWriter, r *http.Request) {
 
 	user.Password = ""
 
-	resp = user
+	resp = currentLoginResponse{User: user, AuthMode: authCfg.mode}
 }
 
 func ListUsers(w http.ResponseWriter, r *http.Request) {
@@ -803,13 +802,8 @@ func ChangePassword(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// only allow to change its own password
-	// get username from session cookie
-	session, resp, err := ReadSessionStore(w, r, "authentication")
-	if err != nil {
-		return
-	}
-
-	username := session.Values["username"].(string)
+	// the username was verified by the auth middleware
+	username := currentUsername(r)
 
 	// check if password for user is correct
 	err = auth.checkPassword(username, user.OldPassword)
