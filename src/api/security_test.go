@@ -280,8 +280,13 @@ func TestModPackPortalInstallPoCs(t *testing.T) {
 	// a valid request is accepted by validation and only fails later (no credentials in tests)
 	rec := s.do(t, "POST", "/api/mods/packs/test/portal/install",
 		`{"downloadUrl":"/download/belt-balancer/5fc1aca2bfe1b005c6943bf1","fileName":"belt-balancer_3.0.0.zip","modName":"belt-balancer"}`, nil)
-	assert.Equal(t, http.StatusInternalServerError, rec.Code, rec.Body.String())
-	assert.Contains(t, rec.Body.String(), "credentials")
+	if os.Getenv("factorio_username") == "" {
+		assert.Equal(t, http.StatusInternalServerError, rec.Code, rec.Body.String())
+		assert.Contains(t, rec.Body.String(), "credentials")
+	} else {
+		// CI with mod portal secrets: the request passes validation and really downloads
+		assert.NotEqual(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	}
 }
 
 func TestModUploadFileNames(t *testing.T) {

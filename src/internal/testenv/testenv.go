@@ -4,6 +4,7 @@
 package testenv
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -32,7 +33,15 @@ func Setup(dir string) (*Env, error) {
 		}
 	}
 	conf := filepath.Join(dir, "conf.json")
-	if err := os.WriteFile(conf, []byte(`{"sq_lite_database_file":"`+filepath.Join(dir, "sqlite.db")+`","rcon_port":45000}`), 0o644); err != nil {
+	// marshal, so Windows paths (backslashes) are escaped correctly
+	confJSON, err := json.Marshal(map[string]interface{}{
+		"sq_lite_database_file": filepath.Join(dir, "sqlite.db"),
+		"rcon_port":             45000,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(conf, confJSON, 0o644); err != nil {
 		return nil, err
 	}
 	bootstrap.NewConfig([]string{"--dir", dir, "--conf", conf, "--mod-pack-dir", e.ModPackDir})
