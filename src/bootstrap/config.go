@@ -287,7 +287,7 @@ func (config *Config) applyExplicit(o Flags) {
 		config.FactorioConfigFile = filepath.Join(config.FactorioDir, o.FactorioConfigFile)
 	}
 	if o.FactorioMaxUpload != 0 {
-		config.MaxUploadSize = o.FactorioMaxUpload * 100000
+		config.MaxUploadSize = o.FactorioMaxUpload << 20
 	}
 	if o.FactorioBinary != "" {
 		config.FactorioBinary = joinDir(config.FactorioDir, o.FactorioBinary)
@@ -448,7 +448,7 @@ func (config *Config) finish() {
 		log.Println("Rcon port is empty, generated new one:", config.FactorioRconPort)
 	}
 
-	log.Printf("Max upload: %d", config.MaxUploadSize)
+	log.Printf("Max upload: %d MB (%d bytes)", config.MaxUploadSize>>20, config.MaxUploadSize)
 	log.Printf("Conffile: %s", config.ConfFile)
 }
 
@@ -482,7 +482,7 @@ func (config *Config) mapFlags(flags Flags) {
 	config.ConsoleLogFile = filepath.Join(flags.FactorioDir, "factorio-server-console.log")
 	config.FactorioRconPort = flags.FactorioRconPort
 
-	config.MaxUploadSize = flags.FactorioMaxUpload * 100000
+	config.MaxUploadSize = flags.FactorioMaxUpload << 20
 	config.FactorioBinary = joinDir(flags.FactorioDir, flags.FactorioBinary)
 
 	if runtime.GOOS == "windows" {

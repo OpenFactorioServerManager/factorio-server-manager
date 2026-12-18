@@ -416,8 +416,17 @@ func ModPackModUploadHandler(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json;charset=UTF-8")
 
+	if !limitUpload(w, r) {
+		resp = tooLarge(w)
+		return
+	}
+
 	formFile, fileHeader, err := r.FormFile("mod_file")
 	if err != nil {
+		if uploadTooLarge(err) {
+			resp = tooLarge(w)
+			return
+		}
 		resp = fmt.Sprintf("error getting uploaded file: %s", err)
 		log.Println(resp)
 		w.WriteHeader(http.StatusBadRequest)

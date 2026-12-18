@@ -23,10 +23,12 @@ const App = () => {
 
     const [isAuthenticated, setIsAuthenticated] = useState(false);
     const [serverStatus, setServerStatus] = useState(null);
+    const [currentUser, setCurrentUser] = useState(null);
 
-    const handleAuthenticationStatus = useCallback(async (status) => {
-        if (status?.username) {
+    const handleAuthenticationStatus = useCallback(async (loggedInUser) => {
+        if (loggedInUser?.username) {
             setIsAuthenticated(true);
+            setCurrentUser(loggedInUser);
 
             const status = await server.status();
             setServerStatus(status);
@@ -42,6 +44,7 @@ const App = () => {
         const loggedOut = await user.logout();
         if (loggedOut) {
             setIsAuthenticated(false);
+            setCurrentUser(null);
         }
     }, []);
 
@@ -59,7 +62,7 @@ const App = () => {
 
                 {/* route with only `element` will cause the proper children to be place in `<Outlet/>` */}
                 <Route element={<ProtectedRoute isAuthenticated={isAuthenticated}/> }>
-                    <Route element={<Layout handleLogout={handleLogout} serverStatus={serverStatus} />}>
+                    <Route element={<Layout handleLogout={handleLogout} serverStatus={serverStatus} isAdmin={currentUser?.role === 'admin'} />}>
                         <Route index element={<Controls serverStatus={serverStatus}/>}/>
                         <Route path="saves" element={<Saves serverStatus={serverStatus}/>}/>
                         <Route path="mods" element={<Mods serverStatus={serverStatus}/>}/>
@@ -67,7 +70,7 @@ const App = () => {
                         <Route path="game-settings" element={<GameSettings serverStatus={serverStatus}/>}/>
                         <Route path="console" element={<Console serverStatus={serverStatus}/>}/>
                         <Route path="logs" element={<Logs serverStatus={serverStatus}/>}/>
-                        <Route path="user-management" element={<UserManagement serverStatus={serverStatus}/>}/>
+                        <Route path="user-management" element={<UserManagement serverStatus={serverStatus} currentUser={currentUser}/>}/>
                         <Route path="help" element={<Help serverStatus={serverStatus}/>}/>
                     </Route>
                 </Route>
