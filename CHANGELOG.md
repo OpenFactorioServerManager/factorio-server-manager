@@ -7,6 +7,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Added
 - Optional built-in HTTPS (`tls_cert` / `tls_key`)
 - Authentication modes `local`, `proxy` (trusted reverse proxy header) and `none`
+- The replies of the game to console commands are shown in the console
+- Save the running game under a new name from the Saves page (RCON `/server-save`)
+- The last used game bind address and port are remembered in `conf.json` and prefilled in the Controls form; `--game-port` sets the default port and `--game-port-lock` fixes it - supersedes #356, thanks to @karlh5926
+- Optional automatic restart after a crash (`--auto-restart`) with exponential backoff and a maximum number of attempts
+### Fixed
+- The game is started with `--mod-directory`, so a custom mods directory works
+- Windows: stopping the server no longer kills the game while it is still writing the save
 ### Changed
 - Configuration environment variables are now uppercase and prefixed with FSM
 - updated all dependencies - Thanks to @jannaahs and @knoxfighter

@@ -37,11 +37,15 @@ A malformed `conf.json` stops the manager with an error; it is never overwritten
 | `--host` | `FSM_SERVER_IP` | `server_ip` | `0.0.0.0` |
 | `--port` | `FSM_PORT` | `server_port` | `80` |
 | `--game-bind-address` | `FSM_FACTORIO_IP` | `factorio_ip` | `0.0.0.0` |
+| `--game-port` | `FSM_FACTORIO_PORT` | `factorio_port` | `34197` |
+| `--game-port-lock` | `FSM_FACTORIO_PORT_LOCK` | `factorio_port_lock` | `false` |
 | `--config` | `FSM_FACTORIO_CONFIG_FILE` | `config_file` | `config/config.ini` |
 | `--max-upload` (MB) | `FSM_MAX_UPLOAD` | `max_upload_size` (x100000, bytes) | `20` |
 | `--bin` | `FSM_BINARY` | `factorio_binary` | `bin/x64/factorio` |
 | `--rcon-port` | `FSM_RCON_PORT` | `rcon_port` | random 40000-45000 |
 | `--autostart` | `FSM_AUTOSTART` | `autostart` | `false` |
+| `--auto-restart` | `FSM_AUTO_RESTART` | `auto_restart` | `false` |
+| - | - | `auto_restart_max_attempts` | `5` |
 | `--mod-pack-dir` | `FSM_MODPACK_DIR` | `mod_pack_dir` | `./mod_packs` |
 | `--tls-cert` | `FSM_TLS_CERT` | `tls_cert` | empty (plain HTTP) |
 | `--tls-key` | `FSM_TLS_KEY` | `tls_key` | empty (plain HTTP) |
@@ -55,6 +59,14 @@ A malformed `conf.json` stops the manager with an error; it is never overwritten
 Boolean values (`autostart`) accept `true`/`false`/`1`/`0`. With `autostart` enabled, the Factorio server
 is started with the latest save when the manager boots. In Docker, extra arguments after the image name
 are passed to the manager, e.g. `docker run ... IMAGE --autostart true`.
+The game bind address and port are remembered: whatever the server was last started with is written to
+`factorio_ip` / `factorio_port` in `conf.json` and prefilled in the Controls form. With `--game-port-lock`
+the game always uses `factorio_port` and the port cannot be changed in the UI.
+With `auto_restart` a Factorio server that crashes (exits with an error without being stopped by a user) is
+restarted with the latest save. The delay doubles with every crash in a row (5s, 10s, 20s, ... at most 5 minutes);
+after `auto_restart_max_attempts` restarts in a row it gives up. A run of 10 minutes or more resets the counter.
+Stopping or killing the server in the UI never triggers a restart, and a scheduled restart can be cancelled there.
+The game is started with `--mod-directory` set to the mods directory the manager uses (`mods_dir` in `conf.json`).
 `secure` (`conf.json` only, default `false`) marks session cookies as Secure; enable it only when serving over HTTPS.
 See `conf.json.example` for the remaining `conf.json`-only keys.
 

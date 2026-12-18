@@ -166,6 +166,12 @@ var apiRoutes = Routes{
 		CreateSaveHandler,
 		true,
 	}, {
+		"ServerSave",
+		"POST",
+		"/saves/server-save/{save}",
+		ServerSaveHandler,
+		false,
+	}, {
 		"LoadModsFromSave",
 		"POST",
 		"/saves/mods",

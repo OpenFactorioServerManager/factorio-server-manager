@@ -17,6 +17,10 @@ export default {
         const response = await client.get(`/api/saves/create/${name}`);
         return response.data;
     },
+    serverSave: async (name) => {
+        const response = await client.post(`/api/saves/server-save/${encodeURIComponent(name)}`);
+        return response.data;
+    },
     upload: async file => {
         let formData = new FormData();
         formData.append("savefile", file);
