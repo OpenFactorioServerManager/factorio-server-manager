@@ -1,72 +1,57 @@
+# Triggered by the maintainer pushing a version tag (e.g. 0.11.0).
+# Order: build zips -> create the release (or attach to an existing one) with the assets
+# -> build and push the docker image (latest + version tag).
+name: release
 on:
-  release:
-    types: [published]
+  push:
+    tags:
+      - '*.*'
+permissions:
+  contents: write
 jobs:
-  add-assets-to-release:
+  release:
     runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v2
-      - uses: actions/setup-node@v2
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - uses: actions/setup-go@v2
+      - uses: actions/setup-go@v5
         with:
           go-version: '1.26'
       - name: Install mingw-w64
-        run: sudo apt-get update && sudo apt-get install gcc-multilib g++-multilib gcc-mingw-w64 g++-mingw-w64
-      - name: Get git tag
-        id: tag_name
-        uses: little-core-labs/get-git-tag@v3.0.2
-      - name: Get release
-        id: get_release
-        uses: bruceadams/get-release@v1.2.2
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
+        run: sudo apt-get update && sudo apt-get install -y gcc-multilib g++-multilib gcc-mingw-w64 g++-mingw-w64
       - name: Create release bundles
         run: make gen_release
-      - name: Upload release (windows)
-        uses: actions/upload-release-asset@v1.0.2
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        with:
-          upload_url: ${{ steps.get_release.outputs.upload_url }}
-          asset_path: ./build/factorio-server-manager-windows.zip
-          asset_name: factorio-server-manager-windows-${{ steps.tag_name.outputs.tag }}.zip
-          asset_content_type: application/octet-stream
-      - name: Upload release (linux)
-        uses: actions/upload-release-asset@v1.0.2
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        with:
-          upload_url: ${{ steps.get_release.outputs.upload_url }}
-          asset_path: ./build/factorio-server-manager-linux.zip
-          asset_name: factorio-server-manager-linux-${{ steps.tag_name.outputs.tag }}.zip
-          asset_content_type: application/octet-stream
-  docker-push:
-    needs: ['add-assets-to-release']
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v2
-      - uses: actions/setup-node@v2
-        with:
-          node-version: '22'
-      - uses: actions/setup-go@v2
-        with:
-          go-version: '1.26'
-      - uses: docker/setup-buildx-action@v1
-      - name: Get git tag
-        id: tag_name
-        uses: little-core-labs/get-git-tag@v3.0.2
+      - name: Name assets after the tag
+        run: |
+          cp build/factorio-server-manager-windows.zip "build/factorio-server-manager-windows-${TAG}.zip"
+          cp build/factorio-server-manager-linux.zip "build/factorio-server-manager-linux-${TAG}.zip"
+      - name: Create release with assets (or attach to an existing release)
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" --clobber \
+              "build/factorio-server-manager-windows-${TAG}.zip" \
+              "build/factorio-server-manager-linux-${TAG}.zip"
+          else
+            gh release create "$TAG" --verify-tag --title "$TAG" --generate-notes \
+              "build/factorio-server-manager-windows-${TAG}.zip" \
+              "build/factorio-server-manager-linux-${TAG}.zip"
+          fi
+      - uses: docker/setup-buildx-action@v3
       - name: Login to dockerhub
-        uses: docker/login-action@v1
+        uses: docker/login-action@v3
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
-      - run: make build; cp build/factorio-server-manager-linux.zip docker/factorio-server-manager-linux.zip
-      - uses: docker/build-push-action@v2
+      - name: Prepare docker context
+        run: cp build/factorio-server-manager-linux.zip docker/factorio-server-manager-linux.zip
+      - uses: docker/build-push-action@v6
         with:
           context: ./docker/
           file: ./docker/Dockerfile-local
           push: true
-          tags: ofsm/ofsm:latest,ofsm/ofsm:${{ steps.tag_name.outputs.tag }}
-
+          tags: ofsm/ofsm:latest,ofsm/ofsm:${{ github.ref_name }}
