@@ -103,8 +103,10 @@ var supMu sync.Mutex
 
 // beginSession is called when the user starts the server: forget everything
 // about earlier stops and pending restarts.
-func (server *Server) beginSession() {
+func (server *Server) beginSession() int {
 	supMu.Lock()
+	server.sessionGen++
+	gen := server.sessionGen
 	server.stopRequested = false
 	cancel := server.restartCancel
 	server.restartCancel = nil
@@ -113,6 +115,21 @@ func (server *Server) beginSession() {
 		close(cancel)
 	}
 	server.setRestartState(RestartNone, 0, server.RestartMax, 0)
+	return gen
+}
+
+// sessionEnded reports whether the user stopped, or started anew, since gen.
+func (server *Server) sessionEnded(gen int) bool {
+	supMu.Lock()
+	defer supMu.Unlock()
+	return server.stopRequested || server.sessionGen != gen
+}
+
+// clearStop undoes RequestStop when the stop signal could not be delivered.
+func (server *Server) clearStop() {
+	supMu.Lock()
+	server.stopRequested = false
+	supMu.Unlock()
 }
 
 // RequestStop records that the user wants the server down, so that an exit

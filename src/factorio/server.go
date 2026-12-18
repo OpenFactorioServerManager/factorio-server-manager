@@ -36,6 +36,7 @@ type Server struct {
 	Settings       map[string]interface{} `json:"-"`
 	Rcon           rconConn               `json:"-"`
 	stopRequested  bool
+	sessionGen     int
 	restartCancel  chan struct{}
 	LogChan        chan []string `json:"-"`
 
@@ -334,7 +335,7 @@ func (server *Server) buildArgs(config bootstrap.Config, loadLatest bool) ([]str
 // enabled a crashed server is started again (see supervise).
 func (server *Server) Run() error {
 	config := bootstrap.GetConfig()
-	server.beginSession()
+	gen := server.beginSession()
 
 	if !bool(config.AutoRestart) {
 		return server.runOnce(false).Err
@@ -347,7 +348,14 @@ func (server *Server) Run() error {
 	return supervise(policy, superviseHooks{
 		run: func(restart bool) runOutcome {
 			if restart {
-				server.setRestartState(RestartNone, server.RestartAttempt, policy.MaxAttempts, 0)
+				// a Stop or Start by the user between the timer and now wins
+				if server.sessionEnded(gen) {
+					return runOutcome{UserStopped: true}
+				}
+				supMu.Lock()
+				attempt := server.RestartAttempt
+				supMu.Unlock()
+				server.setRestartState(RestartNone, attempt, policy.MaxAttempts, 0)
 			}
 			return server.runOnce(restart)
 		},

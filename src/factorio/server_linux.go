@@ -18,6 +18,7 @@ func (server *Server) Kill() error {
 			server.SetRunning(false)
 			return err
 		}
+		server.clearStop()
 		log.Printf("Error sending SIGKILL to Factorio process: %s", err)
 		return err
 	}
@@ -37,6 +38,7 @@ func (server *Server) Stop() error {
 			server.SetRunning(false)
 			return err
 		}
+		server.clearStop()
 		log.Printf("Error sending SIGINT to Factorio process: %s", err)
 		return err
 	}

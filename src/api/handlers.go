@@ -316,7 +316,7 @@ func ServerSaveHandler(w http.ResponseWriter, r *http.Request) {
 		WriteResponse(w, resp)
 	}()
 
-	saveName := mux.Vars(r)["save"]
+	saveName := strings.TrimSuffix(mux.Vars(r)["save"], ".zip")
 	server := factorio.GetFactorioServer()
 	if !server.GetRunning() {
 		resp = "Error saving game: the Factorio server is not running"

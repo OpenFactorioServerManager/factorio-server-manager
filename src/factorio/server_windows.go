@@ -82,6 +82,9 @@ func (server *Server) checkProcessHealth(text string) {
 		// after the save is complete: finishShutdown follows the save progress in the log and the save
 		// file (with a timeout) before it kills the process.
 		cmd := server.Cmd
-		server.finishShutdown(func() { cmd.Process.Signal(os.Kill) })
+		server.finishShutdown(func() {
+			server.RequestStop() // the game shut itself down, this is not a crash
+			cmd.Process.Signal(os.Kill)
+		})
 	}
 }

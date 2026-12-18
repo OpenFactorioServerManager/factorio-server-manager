@@ -89,7 +89,7 @@ func pumpRconReplies(c rconConn, send func(line string)) {
 			if errors.As(err, &netErr) && netErr.Timeout() {
 				continue
 			}
-			if err != io.EOF && !errors.Is(err, net.ErrClosed) {
+			if err != io.EOF && !errors.Is(err, net.ErrClosed) && !strings.Contains(err.Error(), "closed network connection") {
 				log.Printf("Stopped reading rcon replies: %s", err)
 			}
 			return
@@ -137,6 +137,7 @@ func (server *Server) SendCommand(command string) error {
 // SaveGameAs makes the running game save under the given name (RCON
 // /server-save). The name is validated like every other save name.
 func (server *Server) SaveGameAs(name string) (path string, err error) {
+	name = strings.TrimSuffix(name, ".zip") // the game appends it itself
 	if err = safepath.ValidateName(name); err != nil {
 		return "", err
 	}

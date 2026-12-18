@@ -297,3 +297,21 @@ func jsonString(s string) string {
 	b, _ := json.Marshal(s)
 	return string(b)
 }
+
+func TestSaveGameAsStripsZipSuffix(t *testing.T) {
+	captureConsole(t)
+	setupSavesDir(t)
+	f := newFakeRcon(t, "pw", func(string) string { return "" })
+	s := runningServerWithRcon(t, f)
+	path, err := s.SaveGameAs("foo.zip")
+	if err != nil || !strings.HasSuffix(path, "foo.zip") || strings.HasSuffix(path, "foo.zip.zip") {
+		t.Fatalf("path=%s err=%v", path, err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for len(f.commands()) == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if cmds := f.commands(); len(cmds) != 1 || cmds[0] != "/server-save foo" {
+		t.Fatalf("commands: %q", cmds)
+	}
+}
