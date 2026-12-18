@@ -665,7 +665,11 @@ func AddUser(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		resp = fmt.Sprintf("Error in adding user {%s}: %s", user.Username, err)
 		log.Println(resp)
-		w.WriteHeader(http.StatusInternalServerError)
+		if errors.Is(err, ErrUserExists) {
+			w.WriteHeader(http.StatusConflict)
+		} else {
+			w.WriteHeader(http.StatusInternalServerError)
+		}
 		return
 	}
 
