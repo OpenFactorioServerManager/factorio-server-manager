@@ -70,7 +70,7 @@ manager and Factorio as that user, e.g. `-e PUID=1000 -e PGID=1000`. On start th
 `/opt/fsm-data`, `/opt/factorio/saves|mods|config` (recursively, only if the top directory is owned by someone else) and
 `/opt/factorio` (the game files too, once, if they were installed by root), then drops privileges. Startup fails if the chown is not possible.
 Requires the `SETPCAP`/`NET_BIND_SERVICE` defaults (don't `cap_drop: ALL`) for port 80. Mounted host directories must be writable for that user.
-The default port 80 still works (the `NET_BIND_SERVICE` capability is kept); you can also use `FSM_PORT`.
+The default port 80 still works (the `NET_BIND_SERVICE` capability is kept); you can also use `FSM_PORT`. Certificate files for built-in HTTPS (`FSM_TLS_CERT`/`FSM_TLS_KEY`) must be readable by that user.
 
 ### Built-in HTTPS
 
