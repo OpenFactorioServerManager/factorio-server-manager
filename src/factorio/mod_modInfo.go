@@ -236,7 +236,8 @@ func (modInfoList *ModInfoList) createMod(modName string, fileName string, modFi
 	if err != nil {
 		log.Printf("error on copying file to disk: %s", err)
 		FileLock.Unlock(filePath)
-		// do not leave a truncated zip behind
+		// do not leave a truncated zip behind (close first, Windows cannot delete open files)
+		newFile.Close()
 		os.Remove(filePath)
 		return err
 	}
