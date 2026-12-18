@@ -19,43 +19,99 @@ type wsMsg struct {
 	Message  interface{} `json:"message"`
 }
 
-func wsConnect(t *testing.T) *gws.Conn {
+// wsClient is a websocket client that reads in the background, so that tests
+// can wait with timeouts (a read deadline would break the connection for good).
+type wsClient struct {
+	conn *gws.Conn
+	in   chan wsMsg
+}
+
+func wsConnect(t *testing.T) *wsClient {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(websocket.ServeWs))
 	t.Cleanup(srv.Close)
-	c, _, err := gws.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http"), nil)
+	conn, _, err := gws.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { c.Close() })
+	c := &wsClient{conn: conn, in: make(chan wsMsg, 4096)}
+	t.Cleanup(func() { conn.Close() })
+	go func() {
+		for {
+			var m wsMsg
+			if err := conn.ReadJSON(&m); err != nil {
+				close(c.in)
+				return
+			}
+			select {
+			case c.in <- m:
+			default:
+			}
+		}
+	}()
 	return c
 }
 
-func wsControl(t *testing.T, c *gws.Conn, typ, value string) {
+func (c *wsClient) control(t *testing.T, typ, value string) {
 	t.Helper()
 	msg := map[string]interface{}{"room_name": "", "controls": map[string]string{"type": typ, "value": value}}
-	if err := c.WriteJSON(msg); err != nil {
+	if err := c.conn.WriteJSON(msg); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// wsWait reads messages until pred matches one (other rooms/lines are skipped).
-func wsWait(t *testing.T, c *gws.Conn, pred func(wsMsg) bool) wsMsg {
-	t.Helper()
-	c.SetReadDeadline(time.Now().Add(5 * time.Second))
+// next returns the next message matching pred, or false after the timeout.
+func (c *wsClient) next(pred func(wsMsg) bool, timeout time.Duration) (wsMsg, bool) {
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
 	for {
-		var m wsMsg
-		if err := c.ReadJSON(&m); err != nil {
-			t.Fatalf("waiting for websocket message: %v", err)
-		}
-		if pred(m) {
-			return m
+		select {
+		case m, ok := <-c.in:
+			if !ok {
+				return wsMsg{}, false
+			}
+			if pred(m) {
+				return m, true
+			}
+		case <-timer.C:
+			return wsMsg{}, false
 		}
 	}
+}
+
+// wait is next with a failing timeout.
+func (c *wsClient) wait(t *testing.T, pred func(wsMsg) bool) wsMsg {
+	t.Helper()
+	m, ok := c.next(pred, 5*time.Second)
+	if !ok {
+		t.Fatal("expected websocket message did not arrive")
+	}
+	return m
+}
+
+// subscribe subscribes to a room and returns once the hub really delivers to
+// this client: subscribing is asynchronous, so a fixed sleep is not reliable.
+// probe publishes something into the room.
+func (c *wsClient) subscribe(t *testing.T, room string, probe func(), match func(wsMsg) bool) {
+	t.Helper()
+	c.control(t, "subscribe", room)
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		probe()
+		if _, ok := c.next(match, 200*time.Millisecond); ok {
+			return
+		}
+	}
+	t.Fatalf("subscription to %s never became active", room)
 }
 
 func isLine(line string) func(wsMsg) bool {
 	return func(m wsMsg) bool { return m.RoomName == "gamelog" && m.Message == line }
+}
+
+func subscribeGamelog(t *testing.T, c *wsClient) {
+	t.Helper()
+	c.subscribe(t, "gamelog", func() { consoleSend("probe") }, isLine("probe"))
 }
 
 // A command typed into the console travels client -> hub -> control handler ->
@@ -71,15 +127,14 @@ func TestConsoleCommandReplyReachesWebsocketClient(t *testing.T) {
 	SetFactorioServer(*s)
 
 	c := wsConnect(t)
-	wsControl(t, c, "subscribe", "gamelog")
-	time.Sleep(100 * time.Millisecond) // subscription is processed asynchronously
+	subscribeGamelog(t, c)
 	// unique, because the room replays its cache (earlier lines) to new subscribers
 	cmd := fmt.Sprintf("/evolution %d", time.Now().UnixNano())
-	wsControl(t, c, "command", cmd)
+	c.control(t, "command", cmd)
 
-	wsWait(t, c, isLine("> "+cmd))
-	wsWait(t, c, isLine("reply to "+cmd))
-	wsWait(t, c, isLine("second line"))
+	c.wait(t, isLine("> "+cmd))
+	c.wait(t, isLine("reply to "+cmd))
+	c.wait(t, isLine("second line"))
 	if cmds := f.commands(); len(cmds) != 1 || cmds[0] != cmd {
 		t.Fatalf("game received %q", cmds)
 	}
@@ -89,22 +144,22 @@ func TestConsoleCommandErrorReachesClientWhenNotRunning(t *testing.T) {
 	SetFactorioServer(Server{})
 
 	c := wsConnect(t)
-	wsControl(t, c, "subscribe", "gamelog")
-	time.Sleep(100 * time.Millisecond)
-	wsControl(t, c, "command", "/time")
-	wsWait(t, c, isLine("Error: "+ErrNotRunning.Error()))
+	subscribeGamelog(t, c)
+	c.control(t, "command", "/time")
+	c.wait(t, isLine("Error: "+ErrNotRunning.Error()))
 }
 
 // The restart state shown in the UI is pushed over the server_status room.
 func TestRestartStateIsBroadcastToStatusRoom(t *testing.T) {
 	c := wsConnect(t)
-	wsControl(t, c, "subscribe", "server_status")
-	time.Sleep(100 * time.Millisecond)
-
 	s := &Server{AutoRestart: true}
+	c.subscribe(t, "server_status", s.broadcastStatus, func(m wsMsg) bool { return m.RoomName == "server_status" })
 	s.setRestartState(RestartWaiting, 2, 5, 10*time.Second)
 
-	m := wsWait(t, c, func(m wsMsg) bool { return m.RoomName == "server_status" })
+	// earlier probes are status messages too: wait for the one with the new state
+	m := c.wait(t, func(m wsMsg) bool {
+		return m.RoomName == "server_status" && strings.Contains(m.Message.(string), `"restart_state":"waiting"`)
+	})
 	var st map[string]interface{}
 	if err := json.Unmarshal([]byte(m.Message.(string)), &st); err != nil {
 		t.Fatal(err)

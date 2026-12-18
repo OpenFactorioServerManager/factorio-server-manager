@@ -3,10 +3,9 @@ package factorio
 import (
 	"encoding/json"
 	"os"
-	"path/filepath"
 
 	"encoding/binary"
-	"github.com/OpenFactorioServerManager/factorio-server-manager/bootstrap"
+	"github.com/OpenFactorioServerManager/factorio-server-manager/internal/testenv"
 	"github.com/OpenFactorioServerManager/rcon"
 	"io"
 	"net"
@@ -114,13 +113,12 @@ type capture struct {
 func captureConsole(t *testing.T) *capture {
 	t.Helper()
 	c := &capture{}
-	old := consoleSend
-	consoleSend = func(line string) {
+	old := setConsoleSend(func(line string) {
 		c.mu.Lock()
 		c.lines = append(c.lines, line)
 		c.mu.Unlock()
-	}
-	t.Cleanup(func() { consoleSend = old })
+	})
+	t.Cleanup(func() { setConsoleSend(old) })
 	return c
 }
 
@@ -269,21 +267,16 @@ func rconDialForTest(f *fakeRcon) (*rcon.RemoteConsole, error) {
 	return rcon.Dial(f.addr(), f.password)
 }
 
-// setupSavesDir points the global config to a scratch factorio dir.
+// setupSavesDir points the global config to a scratch factorio dir (restored
+// when the test ends) and returns it.
 func setupSavesDir(t *testing.T, extra ...string) string {
 	t.Helper()
-	dir := t.TempDir()
-	conf := filepath.Join(dir, "conf.json")
-	if err := os.WriteFile(conf, []byte(`{"rcon_port": 45001}`), 0o600); err != nil {
+	testenv.Restore(t)
+	env, err := testenv.Setup(t.TempDir(), extra...)
+	if err != nil {
 		t.Fatal(err)
 	}
-	bootstrap.NewConfig(append([]string{"--dir", dir, "--conf", conf}, extra...))
-	for _, d := range []string{"saves", "config"} {
-		if err := os.MkdirAll(filepath.Join(dir, d), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return dir
+	return env.Dir
 }
 
 func writeFile(t *testing.T, path, content string) {

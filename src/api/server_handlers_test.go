@@ -12,15 +12,16 @@ import (
 
 	"github.com/OpenFactorioServerManager/factorio-server-manager/bootstrap"
 	"github.com/OpenFactorioServerManager/factorio-server-manager/factorio"
+	"github.com/OpenFactorioServerManager/factorio-server-manager/internal/testenv"
 	"github.com/stretchr/testify/require"
 )
 
 // reconfigure reloads the global config of the test environment with extra flags.
 func reconfigure(t *testing.T, s *secEnv, extra ...string) {
 	t.Helper()
-	bootstrap.NewConfig(append([]string{
-		"--dir", s.Dir, "--conf", filepath.Join(s.Dir, "conf.json"), "--mod-pack-dir", s.ModPackDir,
-	}, extra...))
+	// the config of this test is restored by newSecEnv (testenv.Restore)
+	_, err := testenv.Setup(s.Dir, extra...)
+	require.NoError(t, err)
 }
 
 func serverStatus(t *testing.T, s *secEnv) map[string]interface{} {
@@ -208,4 +209,20 @@ func TestStopAndKillDoNotRestart(t *testing.T) {
 			require.Equal(t, "", serverStatus(t, s)["restart_state"])
 		})
 	}
+}
+
+// A failed server init answers 503 before anything of the request is used.
+func TestStartServerInitFailureIs503AndChangesNothing(t *testing.T) {
+	s := newSecEnv(t)
+	require.Error(t, factorio.NewFactorioServer(), "no factorio install in the test env")
+	t.Cleanup(func() {
+		resetServer(t)
+		factorio.ResetInitErrorForTesting()
+	})
+
+	rec := s.do(t, "POST", "/api/server/start", `{"savefile":"start.zip","bindip":"127.0.0.1","port":34400}`, nil)
+	require.Equal(t, http.StatusServiceUnavailable, rec.Code, rec.Body.String())
+	st := serverStatus(t, s)
+	require.Equal(t, "", st["savefile"])
+	require.NotEqual(t, "127.0.0.1", st["bindip"])
 }

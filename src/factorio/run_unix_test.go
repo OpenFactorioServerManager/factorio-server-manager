@@ -128,3 +128,21 @@ func TestRunRemembersBindAndPort(t *testing.T) {
 		t.Fatalf("conf.json: %s", raw)
 	}
 }
+
+// A failed init is a start failure: nothing is started and nothing is retried.
+func TestRunRefusesAfterFailedInit(t *testing.T) {
+	captureConsole(t)
+	fastPolicy(t)
+	dir := setupSavesDir(t, "--auto-restart", "true")
+	writeFile(t, filepath.Join(dir, "saves", "a.zip"), "x")
+	initErr = os.ErrInvalid
+	t.Cleanup(ResetInitErrorForTesting)
+
+	s := &Server{BindIP: "127.0.0.1", Port: 34123, Savefile: "a.zip", Settings: map[string]interface{}{}}
+	if err := s.Run(); err == nil || !strings.Contains(err.Error(), "initialization failed") {
+		t.Fatalf("err = %v", err)
+	}
+	if s.GetRunning() {
+		t.Fatal("running")
+	}
+}

@@ -47,10 +47,28 @@ func (server *Server) closeRcon() {
 	}
 }
 
-// consoleSend delivers a line to everybody who watches the console. It is a
-// variable so tests can capture what would be sent over the websocket.
-var consoleSend = func(line string) {
-	websocket.WebsocketHub.GetRoom("gamelog").Send(line)
+// consoleSendFn delivers a line to everybody who watches the console. Tests
+// replace it (setConsoleSend) to capture what would be sent over the websocket.
+var (
+	consoleSendMu sync.RWMutex
+	consoleSendFn = func(line string) {
+		websocket.WebsocketHub.GetRoom("gamelog").Send(line)
+	}
+)
+
+func consoleSend(line string) {
+	consoleSendMu.RLock()
+	f := consoleSendFn
+	consoleSendMu.RUnlock()
+	f(line)
+}
+
+// setConsoleSend replaces the console sink and returns the previous one.
+func setConsoleSend(f func(string)) (old func(string)) {
+	consoleSendMu.Lock()
+	defer consoleSendMu.Unlock()
+	old, consoleSendFn = consoleSendFn, f
+	return old
 }
 
 func connectRC() error {
@@ -125,12 +143,13 @@ func (server *Server) SendCommand(command string) error {
 		return ErrNoRcon
 	}
 
+	// echo first: the reply can arrive before Write returns
+	consoleSend("> " + command)
 	reqId, err := c.Write(command)
 	if err != nil {
 		return err
 	}
 	log.Printf("Command send to Factorio: %s, with rcon request id: %v", command, reqId)
-	consoleSend("> " + command)
 	return nil
 }
 
