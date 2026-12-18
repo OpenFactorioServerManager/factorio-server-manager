@@ -65,3 +65,64 @@ func TestRenameDuplicateUsers(t *testing.T) {
 	assert.Equal(t, "dup_duplicate_2", users[1].Username)
 	assert.Equal(t, "dup_duplicate_3", users[2].Username)
 }
+
+func TestUsernameHasUniqueIndex(t *testing.T) {
+	a := newTestAuth(t)
+	assert.True(t, a.db.Migrator().HasIndex(&User{}, "Username"),
+		"the username column must have a (unique) index; the old `uniqueIndex,not null` tag created none")
+	// raw insert bypasses addUser's error mapping: the DB itself must refuse
+	require.NoError(t, a.db.Create(&User{Username: "x", Password: "p", Role: "admin"}).Error)
+	assert.Error(t, a.db.Create(&User{Username: "x", Password: "p", Role: "admin"}).Error)
+}
+
+func TestRenameDuplicateUsersPurgesSoftDeletedAndKeepsOthers(t *testing.T) {
+	a := newTestAuth(t)
+	// can't use addUser for duplicates (index exists): drop it to simulate the legacy schema
+	require.NoError(t, a.db.Migrator().DropIndex(&User{}, "Username"))
+	for _, n := range []string{"keep", "dup", "dup", "other"} {
+		require.NoError(t, a.db.Create(&User{Username: n, Password: "p", Role: "admin"}).Error)
+	}
+	// soft-deleted user (old removal behaviour) that also shares a name
+	gone := User{Username: "dup", Password: "p", Role: "admin"}
+	require.NoError(t, a.db.Create(&gone).Error)
+	require.NoError(t, a.db.Delete(&gone).Error)
+
+	require.NoError(t, renameDuplicateUsers(a.db))
+
+	var all []User
+	require.NoError(t, a.db.Unscoped().Order("id").Find(&all).Error)
+	var names []string
+	for _, u := range all {
+		assert.False(t, u.DeletedAt.Valid, "soft-deleted rows must be purged")
+		names = append(names, u.Username)
+	}
+	// oldest keeps the name, the later duplicate is renamed (ids 1..4), nobody is lost
+	assert.Equal(t, []string{"keep", "dup", "dup_duplicate_3", "other"}, names)
+
+	// idempotent: second run changes nothing
+	require.NoError(t, renameDuplicateUsers(a.db))
+	var again []User
+	require.NoError(t, a.db.Order("id").Find(&again).Error)
+	require.Len(t, again, 4)
+	assert.Equal(t, "dup_duplicate_3", again[2].Username)
+	// and the unique index can now be created
+	require.NoError(t, a.db.AutoMigrate(&User{}))
+}
+
+func TestRenameDuplicateUsersWithoutTable(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/users.db"), nil)
+	require.NoError(t, err)
+	closeOnCleanup(t, db)
+	assert.NoError(t, renameDuplicateUsers(db), "fresh install has no users table yet")
+}
+
+func TestDeleteUserIsHardDelete(t *testing.T) {
+	a := newTestAuth(t)
+	require.NoError(t, a.addUser(User{Username: "a1", Password: "p", Role: "admin"}))
+	require.NoError(t, a.addUser(User{Username: "a2", Password: "p", Role: "admin"}))
+	require.NoError(t, a.deleteUser("a1"))
+	var n int64
+	require.NoError(t, a.db.Unscoped().Model(&User{}).Where("username = ?", "a1").Count(&n).Error)
+	assert.Zero(t, n, "row must be gone, not just soft-deleted")
+	assert.NoError(t, a.addUser(User{Username: "a1", Password: "p", Role: "admin"}))
+}
