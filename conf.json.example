@@ -4,5 +4,11 @@
 	"cookie_encryption_key": "V0rAXMz3fNt6Bbu/bPoU1H5+mUf3lXswrn9HsTkCe3I=",
 	"settings_file": "server-settings.json",
 	"log_file": "factorio-server-manager.log",
+	"autostart": false,
+	"server_ip": "0.0.0.0",
+	"server_port": "80",
+	"factorio_ip": "0.0.0.0",
+	"rcon_port": 0,
+	"max_upload_size": 2000000,
 	"secure": false
 }

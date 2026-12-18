@@ -31,5 +31,7 @@ fi
 
 install_game
 
-cd /opt/fsm && ./factorio-server-manager --conf /opt/fsm-data/conf.json --dir /opt/factorio --port 80
+# Defaults come first, so settings given via FSM_* env vars or extra CLI flags
+# (docker run IMAGE --autostart true) are not overridden. Extra args are forwarded.
+cd /opt/fsm && exec ./factorio-server-manager --conf /opt/fsm-data/conf.json --dir /opt/factorio "$@"
 

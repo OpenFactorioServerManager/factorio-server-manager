@@ -1,0 +1,149 @@
+package bootstrap
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func writeConf(t *testing.T, content string) string {
+	t.Helper()
+	dir := t.TempDir()
+	p := filepath.Join(dir, "conf.json")
+	if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// clearEnv makes sure no FSM_* variable of the host leaks into a test.
+func clearEnv(t *testing.T) {
+	t.Helper()
+	for _, kv := range os.Environ() {
+		if strings.HasPrefix(kv, "FSM_") {
+			t.Setenv(strings.SplitN(kv, "=", 2)[0], "")
+			os.Unsetenv(strings.SplitN(kv, "=", 2)[0])
+		}
+	}
+}
+
+func load(t *testing.T, conf string, args ...string) Config {
+	t.Helper()
+	p := writeConf(t, conf)
+	cfg, err := LoadConfig(append([]string{"--conf", p, "--dir", t.TempDir()}, args...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cfg
+}
+
+func TestDefaults(t *testing.T) {
+	clearEnv(t)
+	cfg := load(t, `{}`)
+	if cfg.Autostart || cfg.ServerPort != "80" || cfg.FactorioRconPort < 40000 {
+		t.Fatalf("unexpected defaults: autostart=%v port=%s rcon=%d", cfg.Autostart, cfg.ServerPort, cfg.FactorioRconPort)
+	}
+}
+
+func TestAutostartPrecedence(t *testing.T) {
+	clearEnv(t)
+	cases := []struct {
+		name string
+		conf string
+		env  string
+		args []string
+		want bool
+	}{
+		{"conf bool", `{"autostart": true}`, "", nil, true},
+		{"conf string", `{"autostart": "true"}`, "", nil, true},
+		{"conf missing", `{}`, "", nil, false},
+		{"env", `{}`, "true", nil, true},
+		{"env 1", `{}`, "1", nil, true},
+		{"env overrides conf", `{"autostart": true}`, "false", nil, false},
+		{"flag", `{}`, "", []string{"--autostart", "true"}, true},
+		{"flag overrides conf", `{"autostart": true}`, "", []string{"--autostart", "false"}, false},
+		{"flag overrides env", `{}`, "false", []string{"--autostart", "1"}, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if c.env != "" {
+				t.Setenv("FSM_AUTOSTART", c.env)
+			}
+			if got := bool(load(t, c.conf, c.args...).Autostart); got != c.want {
+				t.Fatalf("got %v want %v", got, c.want)
+			}
+		})
+	}
+}
+
+func TestPortPrecedence(t *testing.T) {
+	clearEnv(t)
+	if got := load(t, `{"server_port": "8080"}`).ServerPort; got != "8080" {
+		t.Fatalf("conf: got %s", got)
+	}
+	t.Setenv("FSM_PORT", "9000")
+	if got := load(t, `{"server_port": "8080"}`).ServerPort; got != "9000" {
+		t.Fatalf("env: got %s", got)
+	}
+	if got := load(t, `{"server_port": "8080"}`, "--port", "7000").ServerPort; got != "7000" {
+		t.Fatalf("flag: got %s", got)
+	}
+}
+
+func TestRconPortPrecedence(t *testing.T) {
+	clearEnv(t)
+	if got := load(t, `{"rcon_port": 1111}`).FactorioRconPort; got != 1111 {
+		t.Fatalf("conf: got %d", got)
+	}
+	t.Setenv("FSM_RCON_PORT", "2222")
+	if got := load(t, `{"rcon_port": 1111}`).FactorioRconPort; got != 2222 {
+		t.Fatalf("env: got %d", got)
+	}
+	if got := load(t, `{"rcon_port": 1111}`, "--rcon-port", "3333").FactorioRconPort; got != 3333 {
+		t.Fatalf("flag: got %d", got)
+	}
+}
+
+func TestInvalidAutostart(t *testing.T) {
+	clearEnv(t)
+	p := writeConf(t, `{}`)
+	if _, err := LoadConfig([]string{"--conf", p, "--autostart", "maybe"}); err == nil {
+		t.Fatal("expected error")
+	}
+}
+
+func TestMalformedConfNotOverwritten(t *testing.T) {
+	clearEnv(t)
+	bad := `{"autostart": true,`
+	p := writeConf(t, bad)
+	if _, err := LoadConfig([]string{"--conf", p, "--dir", t.TempDir()}); err == nil {
+		t.Fatal("expected error for malformed conf.json")
+	}
+	got, _ := os.ReadFile(p)
+	if string(got) != bad {
+		t.Fatalf("malformed conf.json was overwritten: %s", got)
+	}
+}
+
+func TestAutostartSurvivesResave(t *testing.T) {
+	clearEnv(t)
+	// empty cookie key / rcon pass force a resave of conf.json
+	p := writeConf(t, `{"autostart": true, "cookie_encryption_key": ""}`)
+	cfg, err := LoadConfig([]string{"--conf", p, "--dir", t.TempDir()})
+	if err != nil || !bool(cfg.Autostart) {
+		t.Fatalf("err=%v autostart=%v", err, cfg.Autostart)
+	}
+	data, _ := os.ReadFile(p)
+	if !strings.Contains(string(data), `"autostart": true`) {
+		t.Fatalf("autostart lost on resave: %s", data)
+	}
+}
+
+func TestSettingsFileDefault(t *testing.T) {
+	clearEnv(t)
+	cfg := load(t, `{}`)
+	if filepath.Base(cfg.SettingsFile) != "server-settings.json" {
+		t.Fatalf("settings file defaulted to directory: %s", cfg.SettingsFile)
+	}
+}

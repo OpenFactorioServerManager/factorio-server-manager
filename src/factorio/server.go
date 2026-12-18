@@ -210,7 +210,7 @@ func NewFactorioServer() (err error) {
 	SetFactorioServer(server)
 
 	// autostart factorio is configured to do so
-	if config.Autostart == "true" {
+	if bool(config.Autostart) {
 		go instantiated.autostart()
 	}
 
