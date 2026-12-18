@@ -21,20 +21,25 @@ import (
 // the user", which lets conf.json values survive. The defaults are applied in
 // defaultFlags(). Precedence: defaults < conf.json < env < CLI flags.
 type Flags struct {
-	ConfFile           string `long:"conf" description:"Specify location of Factorio Server Manager config file. Default ./conf.json" env:"FSM_CONF"`
-	FactorioDir        string `long:"dir" description:"Specify location of Factorio directory. Default ./" env:"FSM_DIR"`
-	ServerIP           string `long:"host" description:"Specify IP for webserver to listen on. Default 0.0.0.0" env:"FSM_SERVER_IP"`
-	FactorioIP         string `long:"game-bind-address" description:"Specify IP for Factorio game server to listen on. Default 0.0.0.0" env:"FSM_FACTORIO_IP"`
-	FactorioPort       string `long:"port" description:"Specify a port for the server. Default 80" env:"FSM_PORT"`
-	FactorioConfigFile string `long:"config" description:"Specify location of Factorio config.ini file. Default config/config.ini" env:"FSM_FACTORIO_CONFIG_FILE"`
-	FactorioMaxUpload  int64  `long:"max-upload" description:"Maximum filesize for uploaded files in MB. Default 1024" env:"FSM_MAX_UPLOAD"`
-	FactorioBinary     string `long:"bin" description:"Location of Factorio Server binary file. Default bin/x64/factorio" env:"FSM_BINARY"`
-	FactorioRconPort   int    `long:"rcon-port" description:"Specify port for rcon admin console. Default random port" env:"FSM_RCON_PORT"`
-	GlibcCustom        string `long:"glibc-custom" description:"If custom glibc is required set this to true and add glibc-loc and glibc-lib-loc parameters. Default false" env:"FSM_GLIBC_CUSTOM"`
-	GlibcLocation      string `long:"glibc-loc" description:"Location glibc ld.so file if needed (ex. /opt/glibc-2.18/lib/ld-2.18.so). Default /opt/glibc-2.18/lib/ld-2.18.so" env:"FSM_GLIBC_LOCATION"`
-	GlibcLibLoc        string `long:"glibc-lib-loc" description:"Location of glibc lib folder (ex. /opt/glibc-2.18/lib). Default /opt/glibc-2.18/lib" env:"FSM_GLIBC_LIB"`
-	Autostart          string `long:"autostart" description:"Autostart factorio server on bootup of FSM [true/false/1/0]. Default false" env:"FSM_AUTOSTART"`
-	ModPackDir         string `long:"mod-pack-dir" description:"Directory to store mod packs. Default ./mod_packs" env:"FSM_MODPACK_DIR"`
+	ConfFile           string   `long:"conf" description:"Specify location of Factorio Server Manager config file. Default ./conf.json" env:"FSM_CONF"`
+	FactorioDir        string   `long:"dir" description:"Specify location of Factorio directory. Default ./" env:"FSM_DIR"`
+	ServerIP           string   `long:"host" description:"Specify IP for webserver to listen on. Default 0.0.0.0" env:"FSM_SERVER_IP"`
+	FactorioIP         string   `long:"game-bind-address" description:"Specify IP for Factorio game server to listen on. Default 0.0.0.0" env:"FSM_FACTORIO_IP"`
+	FactorioPort       string   `long:"port" description:"Specify a port for the server. Default 80" env:"FSM_PORT"`
+	FactorioConfigFile string   `long:"config" description:"Specify location of Factorio config.ini file. Default config/config.ini" env:"FSM_FACTORIO_CONFIG_FILE"`
+	FactorioMaxUpload  int64    `long:"max-upload" description:"Maximum filesize for uploaded files in MB. Default 1024" env:"FSM_MAX_UPLOAD"`
+	FactorioBinary     string   `long:"bin" description:"Location of Factorio Server binary file. Default bin/x64/factorio" env:"FSM_BINARY"`
+	FactorioRconPort   int      `long:"rcon-port" description:"Specify port for rcon admin console. Default random port" env:"FSM_RCON_PORT"`
+	GlibcCustom        string   `long:"glibc-custom" description:"If custom glibc is required set this to true and add glibc-loc and glibc-lib-loc parameters. Default false" env:"FSM_GLIBC_CUSTOM"`
+	GlibcLocation      string   `long:"glibc-loc" description:"Location glibc ld.so file if needed (ex. /opt/glibc-2.18/lib/ld-2.18.so). Default /opt/glibc-2.18/lib/ld-2.18.so" env:"FSM_GLIBC_LOCATION"`
+	GlibcLibLoc        string   `long:"glibc-lib-loc" description:"Location of glibc lib folder (ex. /opt/glibc-2.18/lib). Default /opt/glibc-2.18/lib" env:"FSM_GLIBC_LIB"`
+	Autostart          string   `long:"autostart" description:"Autostart factorio server on bootup of FSM [true/false/1/0]. Default false" env:"FSM_AUTOSTART"`
+	ModPackDir         string   `long:"mod-pack-dir" description:"Directory to store mod packs. Default ./mod_packs" env:"FSM_MODPACK_DIR"`
+	TLSCert            string   `long:"tls-cert" description:"Path to a PEM certificate; together with --tls-key enables built-in HTTPS. Default empty (plain HTTP)" env:"FSM_TLS_CERT"`
+	TLSKey             string   `long:"tls-key" description:"Path to the PEM private key matching --tls-cert. Default empty (plain HTTP)" env:"FSM_TLS_KEY"`
+	AuthMode           string   `long:"auth-mode" description:"Authentication mode: local (login form), proxy (trust a header set by a reverse proxy) or none (no login). Default local" env:"FSM_AUTH_MODE"`
+	ProxyAuthHeader    string   `long:"proxy-auth-header" description:"Header carrying the username in auth mode proxy. Default Remote-User" env:"FSM_PROXY_AUTH_HEADER"`
+	ProxyTrustedCIDRs  []string `long:"proxy-trusted-cidrs" description:"Comma separated CIDRs/IPs of reverse proxies allowed to set the proxy auth header (required in auth mode proxy)" env:"FSM_PROXY_TRUSTED_CIDRS" env-delim:","`
 }
 
 // Secrets that were shipped in public example configs (or are well known
@@ -121,6 +126,11 @@ type Config struct {
 	ConsoleLogFile          string   `json:"console_log_file,omitempty"`
 	ChatLogFile             string   `json:"chat_log_file,omitempty"` // separate log file for chat (incl join/quit)
 	Secure                  bool     `json:"secure"`                  // set to `true` to mark session cookies Secure (requires HTTPS). Default: `false`
+	TLSCert                 string   `json:"tls_cert,omitempty"`
+	TLSKey                  string   `json:"tls_key,omitempty"`
+	AuthMode                string   `json:"auth_mode,omitempty"` // local (default), proxy or none
+	ProxyAuthHeader         string   `json:"proxy_auth_header,omitempty"`
+	ProxyTrustedCIDRs       []string `json:"proxy_trusted_cidrs,omitempty"`
 }
 
 // set Configs default values. JSON unmarshal will replace when it found something different
@@ -143,6 +153,8 @@ func defaultFlags() Flags {
 		GlibcLibLoc:        "/opt/glibc-2.18/lib",
 		Autostart:          "false",
 		ModPackDir:         "./mod_packs",
+		AuthMode:           AuthModeLocal,
+		ProxyAuthHeader:    "Remote-User",
 	}
 }
 
@@ -175,6 +187,17 @@ func LoadConfig(args []string) (Config, error) {
 			return Config{}, err
 		}
 	}
+
+	// the flag may be repeated or comma separated (the env var is split by go-flags)
+	var cidrs []string
+	for _, v := range opts.ProxyTrustedCIDRs {
+		for _, part := range strings.Split(v, ",") {
+			if part = strings.TrimSpace(part); part != "" {
+				cidrs = append(cidrs, part)
+			}
+		}
+	}
+	opts.ProxyTrustedCIDRs = cidrs
 
 	if opts.Autostart != "" {
 		if _, err := ParseBool(opts.Autostart); err != nil {
@@ -217,6 +240,10 @@ func LoadConfig(args []string) (Config, error) {
 
 	// env and CLI flags override conf.json
 	config.applyExplicit(opts)
+
+	if err := config.validate(); err != nil {
+		return Config{}, err
+	}
 
 	config.finish()
 	return config, nil
@@ -266,6 +293,21 @@ func (f *Flags) overlay(o Flags) {
 	if o.ModPackDir != "" {
 		f.ModPackDir = o.ModPackDir
 	}
+	if o.TLSCert != "" {
+		f.TLSCert = o.TLSCert
+	}
+	if o.TLSKey != "" {
+		f.TLSKey = o.TLSKey
+	}
+	if o.AuthMode != "" {
+		f.AuthMode = o.AuthMode
+	}
+	if o.ProxyAuthHeader != "" {
+		f.ProxyAuthHeader = o.ProxyAuthHeader
+	}
+	if len(o.ProxyTrustedCIDRs) > 0 {
+		f.ProxyTrustedCIDRs = o.ProxyTrustedCIDRs
+	}
 }
 
 // applyExplicit re-applies the values the user explicitly set via env/flags on
@@ -310,6 +352,21 @@ func (config *Config) applyExplicit(o Flags) {
 	}
 	if o.ModPackDir != "" {
 		config.FactorioModPackDir = o.ModPackDir
+	}
+	if o.TLSCert != "" {
+		config.TLSCert = o.TLSCert
+	}
+	if o.TLSKey != "" {
+		config.TLSKey = o.TLSKey
+	}
+	if o.AuthMode != "" {
+		config.AuthMode = o.AuthMode
+	}
+	if o.ProxyAuthHeader != "" {
+		config.ProxyAuthHeader = o.ProxyAuthHeader
+	}
+	if len(o.ProxyTrustedCIDRs) > 0 {
+		config.ProxyTrustedCIDRs = o.ProxyTrustedCIDRs
 	}
 }
 
@@ -481,6 +538,11 @@ func (config *Config) mapFlags(flags Flags) {
 	config.SettingsFile = "server-settings.json" // relative to the config directory
 	config.ConsoleLogFile = filepath.Join(flags.FactorioDir, "factorio-server-console.log")
 	config.FactorioRconPort = flags.FactorioRconPort
+	config.TLSCert = flags.TLSCert
+	config.TLSKey = flags.TLSKey
+	config.AuthMode = flags.AuthMode
+	config.ProxyAuthHeader = flags.ProxyAuthHeader
+	config.ProxyTrustedCIDRs = flags.ProxyTrustedCIDRs
 
 	config.MaxUploadSize = flags.FactorioMaxUpload << 20
 	config.FactorioBinary = joinDir(flags.FactorioDir, flags.FactorioBinary)

@@ -32,7 +32,12 @@ func main() {
 	// Initialize HTTP router -- also initializes websocket
 	router := api.NewRouter()
 
-	log.Printf("Starting server on: %s:%s", config.ServerIP, config.ServerPort)
-	log.Fatal(http.ListenAndServe(config.ServerIP+":"+config.ServerPort, router))
+	addr := config.ServerIP + ":" + config.ServerPort
+	if config.TLSEnabled() {
+		log.Printf("Starting HTTPS server on: %s", addr)
+		log.Fatal(http.ListenAndServeTLS(addr, config.TLSCert, config.TLSKey, router))
+	}
+	log.Printf("Starting server on: %s", addr)
+	log.Fatal(http.ListenAndServe(addr, router))
 
 }

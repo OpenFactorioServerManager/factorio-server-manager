@@ -5,7 +5,7 @@ import {FontAwesomeIcon} from "@fortawesome/react-fontawesome";
 import {faBars} from "@fortawesome/free-solid-svg-icons";
 import {Flash} from "./Flash";
 
-const Layout = ({handleLogout, serverStatus, isAdmin}) => {
+const Layout = ({handleLogout, serverStatus, isAdmin, authMode = "local"}) => {
 
     const [isNavCollapsed, setIsNavCollapsed] = useState(true);
 
@@ -79,15 +79,16 @@ const Layout = ({handleLogout, serverStatus, isAdmin}) => {
                     <div className="py-4 px-2 accentuated">
                         <h1 className="text-dirty-white text-lg mb-2 mx-4">FSM Administration</h1>
                         <div className="text-white text-center rounded-sm bg-black shadow-inner mx-4 p-1">
-                            <Link to="/user-management">{isAdmin ? "Users" : "Account"}</Link>
+                            {authMode === "local" && <Link to="/user-management">{isAdmin ? "Users" : "Account"}</Link>}
                             <Link to="/help" last={true}>Help</Link>
                         </div>
                     </div>
+                    {authMode === "local" &&
                     <div className="py-4 px-2 accentuated">
                         <div className="text-white text-center rounded-sm bg-black shadow-inner mx-4 p-1">
                             <Button type="danger" className="w-full" onClick={handleLogout}>Logout</Button>
                         </div>
-                    </div>
+                    </div>}
                     <div className="accentuated-t accentuated-x md:block hidden"/>
                 </div>
             </div>

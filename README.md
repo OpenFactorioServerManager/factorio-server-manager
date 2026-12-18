@@ -43,6 +43,11 @@ A malformed `conf.json` stops the manager with an error; it is never overwritten
 | `--rcon-port` | `FSM_RCON_PORT` | `rcon_port` | random 40000-45000 |
 | `--autostart` | `FSM_AUTOSTART` | `autostart` | `false` |
 | `--mod-pack-dir` | `FSM_MODPACK_DIR` | `mod_pack_dir` | `./mod_packs` |
+| `--tls-cert` | `FSM_TLS_CERT` | `tls_cert` | empty (plain HTTP) |
+| `--tls-key` | `FSM_TLS_KEY` | `tls_key` | empty (plain HTTP) |
+| `--auth-mode` | `FSM_AUTH_MODE` | `auth_mode` | `local` |
+| `--proxy-auth-header` | `FSM_PROXY_AUTH_HEADER` | `proxy_auth_header` | `Remote-User` |
+| `--proxy-trusted-cidrs` | `FSM_PROXY_TRUSTED_CIDRS` | `proxy_trusted_cidrs` (list) | none, required for `proxy` |
 | `--glibc-custom` | `FSM_GLIBC_CUSTOM` | - | `false` |
 | `--glibc-loc` | `FSM_GLIBC_LOCATION` | - | `/opt/glibc-2.18/lib/ld-2.18.so` |
 | `--glibc-lib-loc` | `FSM_GLIBC_LIB` | - | `/opt/glibc-2.18/lib` |
@@ -52,6 +57,77 @@ is started with the latest save when the manager boots. In Docker, extra argumen
 are passed to the manager, e.g. `docker run ... IMAGE --autostart true`.
 `secure` (`conf.json` only, default `false`) marks session cookies as Secure; enable it only when serving over HTTPS.
 See `conf.json.example` for the remaining `conf.json`-only keys.
+
+### HTTPS
+
+Set both `tls_cert` and `tls_key` (PEM files) to let the manager serve HTTPS itself. Setting only one of them,
+or pointing at unreadable/mismatching files, stops the manager with an error. Without them it serves plain HTTP
+as before. With TLS enabled the session cookie always gets the `Secure` flag and the web socket
+automatically uses `wss://`. A quick self-signed certificate for testing:
+
+```
+openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN=localhost" -keyout key.pem -out cert.pem
+./factorio-server-manager --tls-cert cert.pem --tls-key key.pem --port 8443
+```
+
+### Authentication modes
+
+`auth_mode` selects how users are authenticated. The session cookie and `secure` setting only matter for `local`.
+
+| Mode | Behaviour |
+|---|---|
+| `local` (default) | Login form with the users stored by the manager. |
+| `proxy` | A reverse proxy authenticates the user (e.g. Authelia or Authentik forward-auth) and passes the username in the header `proxy_auth_header` (default `Remote-User`). |
+| `none` | No authentication at all. Everybody who can reach the manager has full control. Only for a trusted LAN; a warning is logged at startup. |
+
+**Proxy mode details**
+* `proxy_trusted_cidrs` is **required** (no default), a list of IPs/CIDRs of your reverse proxies, e.g.
+  `["172.18.0.0/16"]` or `FSM_PROXY_TRUSTED_CIDRS=10.0.0.5,172.18.0.0/16`. The header is only honored when the
+  direct peer address (`RemoteAddr`) of the connection is in that list; `X-Forwarded-For` is never consulted. Requests
+  from anywhere else are rejected with 401, so the header cannot be spoofed by clients that bypass the proxy.
+  Make sure the manager is not reachable directly from untrusted networks anyway, and that your proxy overwrites
+  (not appends to) the header.
+* Your proxy must strip/overwrite any client-supplied copy of the header, and `proxy_trusted_cidrs` should be as
+  narrow as possible (a whole Docker bridge network lets every container on it impersonate any user).
+* Browser requests marked `Sec-Fetch-Site: cross-site` that change state (POST etc.) are rejected in `proxy` and `none` mode.
+* Users are mapped by name (case-sensitive): the first time a username is seen, a user with the role `admin` is created automatically
+  (everybody the proxy lets through may manage the server). The users are created with an unusable random password.
+* Admin checks use the same role helper as local mode (`User.IsAdmin`): proxy users and the `none`-mode `anonymous` user are admins.
+* Local login, password change and the user list/creation/removal endpoints are disabled (HTTP 403), and the UI hides them.
+  A request without the header gets 401.
+
+Switching back to `local` later creates a new `admin` login (password printed in the log) if no user has a password.
+
+In `none` mode the same endpoints are disabled and `/api/user/status` reports a synthetic `anonymous` administrator.
+The WebSocket and the API are protected by the same middleware in every mode.
+
+Example `conf.json` for Authelia/Authentik behind a proxy on `172.18.0.0/16`:
+
+```json
+{ "auth_mode": "proxy", "proxy_auth_header": "Remote-User", "proxy_trusted_cidrs": ["172.18.0.0/16"] }
+```
+
+Traefik + Authelia forward-auth example (Authentik: use its forward-auth outpost and
+`authResponseHeaders=X-authentik-username` with `proxy_auth_header` set to `X-authentik-username`):
+
+```yaml
+# traefik dynamic config / labels
+http:
+  middlewares:
+    authelia:
+      forwardAuth:
+        address: "http://authelia:9091/api/authz/forward-auth"
+        trustForwardHeader: true
+        authResponseHeaders: ["Remote-User", "Remote-Groups", "Remote-Email"]
+  routers:
+    fsm:
+      rule: Host(`fsm.example.com`)
+      middlewares: [authelia]
+      service: fsm
+```
+
+nginx (`auth_request`) works the same way: copy the auth response header with
+`auth_request_set $user $upstream_http_remote_user; proxy_set_header Remote-User $user;`.
 
 ## [Installation and Usage](https://github.com/OpenFactorioServerManager/factorio-server-manager/wiki/Installation-and-Usage)
 

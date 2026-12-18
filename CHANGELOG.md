@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [0.11.0] - TBD
+### Added
+- Optional built-in HTTPS (`tls_cert` / `tls_key`)
+- Authentication modes `local`, `proxy` (trusted reverse proxy header) and `none`
 ### Changed
 - Configuration environment variables are now uppercase and prefixed with FSM
 - updated all dependencies - Thanks to @jannaahs and @knoxfighter

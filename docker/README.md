@@ -40,6 +40,40 @@ in `fsm-data/conf.json` (`"autostart": true`) or as arguments after the image na
 (`docker run ... IMAGE --autostart true`). Precedence: defaults < conf.json < environment < arguments.
 See the "Configuration" section of the main README for the full list.
 
+### Built-in HTTPS
+
+Instead of (or in addition to) a reverse proxy, the manager can serve HTTPS itself. Mount the certificate and set
+`FSM_TLS_CERT` and `FSM_TLS_KEY` (both are required together; the container refuses to start with only one):
+
+```
+docker run ... -v ./certs:/opt/certs:ro -e FSM_TLS_CERT=/opt/certs/cert.pem -e FSM_TLS_KEY=/opt/certs/key.pem IMAGE
+```
+
+### Authentication behind a reverse proxy
+
+With Authelia, Authentik or similar forward-auth setups you can let the proxy do the login. Set
+`FSM_AUTH_MODE=proxy`, `FSM_PROXY_AUTH_HEADER=Remote-User` (default) and `FSM_PROXY_TRUSTED_CIDRS` to the address range of the
+docker network the proxy lives in (required; the header is ignored from every other address). Find it with
+`docker network inspect <network>`.
+
+```yaml
+services:
+  factorio-server-manager:
+    environment:
+      - "FSM_AUTH_MODE=proxy"
+      - "FSM_PROXY_AUTH_HEADER=Remote-User"
+      - "FSM_PROXY_TRUSTED_CIDRS=172.18.0.0/16"
+    labels:
+      - "traefik.http.routers.fsm.middlewares=authelia@docker"
+      # on the authelia container:
+      # - "traefik.http.middlewares.authelia.forwardauth.address=http://authelia:9091/api/authz/forward-auth"
+      # - "traefik.http.middlewares.authelia.forwardauth.trustForwardHeader=true"
+      # - "traefik.http.middlewares.authelia.forwardauth.authResponseHeaders=Remote-User,Remote-Groups,Remote-Email"
+```
+
+Do not publish the manager's port directly in this mode. `FSM_AUTH_MODE=none` disables authentication completely and is
+only meant for a trusted LAN. See the main README for details.
+
 ### Factorio version
 
 By default container will download the latest version of factorio. If you want to use specific version, you can change
