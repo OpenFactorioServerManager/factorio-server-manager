@@ -19,6 +19,7 @@ import (
 
 	"github.com/OpenFactorioServerManager/factorio-server-manager/bootstrap"
 	"github.com/OpenFactorioServerManager/factorio-server-manager/factorio"
+	"github.com/OpenFactorioServerManager/factorio-server-manager/safepath"
 	"github.com/gorilla/sessions"
 	"gorm.io/gorm"
 
@@ -306,6 +307,74 @@ func CreateSaveHandler(w http.ResponseWriter, r *http.Request) {
 	resp = fmt.Sprintf("Save %s created successfully. Command output: \n%s", saveName, cmdOut)
 }
 
+// ServerSaveHandler saves the running game under the given name, using the
+// RCON command /server-save.
+func ServerSaveHandler(w http.ResponseWriter, r *http.Request) {
+	var resp interface{}
+
+	defer func() {
+		WriteResponse(w, resp)
+	}()
+
+	saveName := strings.TrimSuffix(mux.Vars(r)["save"], ".zip")
+	server := factorio.GetFactorioServer()
+	if !server.GetRunning() {
+		resp = "Error saving game: the Factorio server is not running"
+		w.WriteHeader(http.StatusConflict)
+		return
+	}
+
+	before := saveModTime(saveName)
+	path, err := server.SaveGameAs(saveName)
+	if err != nil {
+		resp = fmt.Sprintf("Error saving game as {%s}: %s", saveName, err)
+		log.Println(resp)
+		if errors.Is(err, safepath.ErrInvalidName) {
+			w.WriteHeader(http.StatusBadRequest)
+		} else {
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+		return
+	}
+
+	// the game saves asynchronously, give it a moment to show up
+	if waitForSaveFile(path, before, serverSaveWait) {
+		resp = fmt.Sprintf("Game saved as %s", saveName)
+	} else {
+		resp = fmt.Sprintf("Save %s requested, the game is still writing it", saveName)
+	}
+}
+
+var serverSaveWait = 15 * time.Second
+
+func saveModTime(name string) time.Time {
+	path, err := factorio.SavePath(name + ".zip")
+	if err != nil {
+		return time.Time{}
+	}
+	if info, err := os.Stat(path); err == nil {
+		return info.ModTime()
+	}
+	return time.Time{}
+}
+
+// waitForSaveFile waits until path exists with a modification time other than
+// before, and has stopped growing.
+func waitForSaveFile(path string, before time.Time, timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	var lastSize int64 = -1
+	for time.Now().Before(deadline) {
+		if info, err := os.Stat(path); err == nil && !info.ModTime().Equal(before) {
+			if info.Size() == lastSize {
+				return true
+			}
+			lastSize = info.Size()
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+	return false
+}
+
 // LogTail returns last lines of the factorio-current.log file
 func LogTail(w http.ResponseWriter, r *http.Request) {
 	var err error
@@ -380,7 +449,13 @@ func StartServer(w http.ResponseWriter, r *http.Request) {
 
 	log.Printf("Starting Factorio server with settings: %v", string(body))
 
-	err = json.Unmarshal(body, &server)
+	// only these fields may be set by the client
+	var req struct {
+		Savefile string `json:"savefile"`
+		BindIP   string `json:"bindip"`
+		Port     int    `json:"port"`
+	}
+	err = json.Unmarshal(body, &req)
 	if err != nil {
 		resp = fmt.Sprintf("Error unmarshalling server settings JSON: %s", err)
 		log.Println(resp)
@@ -389,33 +464,40 @@ func StartServer(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Check if savefile was submitted with request to start server.
-	if server.Savefile == "" {
+	if req.Savefile == "" {
 		resp = "Error starting Factorio server: No save file provided"
 		log.Println(resp)
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
 
-	if server.Savefile != "Load Latest" && !strings.HasPrefix(server.Savefile, "Load Latest (") {
-		if _, err = factorio.SavePath(server.Savefile); err != nil {
+	if req.Savefile != "Load Latest" && !strings.HasPrefix(req.Savefile, "Load Latest (") {
+		if _, err = factorio.SavePath(req.Savefile); err != nil {
 			resp = fmt.Sprintf("Error starting Factorio server: invalid save file name: %s", err)
 			log.Println(resp)
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
 	}
-	if server.BindIP != "" && net.ParseIP(server.BindIP) == nil {
+	if req.BindIP != "" && net.ParseIP(req.BindIP) == nil {
 		resp = "Error starting Factorio server: invalid bind ip"
 		log.Println(resp)
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	if server.Port < 0 || server.Port > 65535 {
-		resp = "Error starting Factorio server: invalid port"
+	if err := bootstrap.ValidateGamePort(req.Port); err != nil {
+		resp = fmt.Sprintf("Error starting Factorio server: %s", err)
 		log.Println(resp)
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
+
+	// the request is valid, only now it changes the server
+	server.Savefile, server.BindIP, server.Port = req.Savefile, req.BindIP, req.Port
+	if server.BindIP == "" {
+		server.BindIP = "0.0.0.0"
+	}
+	server.Port = factorio.GamePort(bootstrap.GetConfig(), server.Port)
 
 	go func() {
 		err = server.Run()
@@ -458,6 +540,13 @@ func StopServer(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json;charset=UTF-8")
 	var server = factorio.GetFactorioServer()
+	if !server.GetRunning() && server.RestartPending() {
+		// the server crashed and waits for its automatic restart: stopping means not restarting
+		server.RequestStop()
+		resp = "Automatic restart of the Factorio server cancelled"
+		log.Println(resp)
+		return
+	}
 	if server.GetRunning() {
 		err := server.Stop()
 		if err != nil {

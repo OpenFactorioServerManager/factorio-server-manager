@@ -34,6 +34,13 @@ const Controls = ({serverStatus}) => {
         await server.kill();
     }
 
+    // a finished action (started, stopped, restart cancelled) ends its loading state
+    useEffect(() => {
+        setIsStarting(false);
+        setIsStopping(false);
+        setIsKilling(false);
+    }, [serverStatus.running, serverStatus.restart_state]);
+
     useEffect(() => {
         savesResource.list(true)
             .then(res => {
@@ -50,6 +57,20 @@ const Controls = ({serverStatus}) => {
         <Panel
             title="Server Status"
             content={
+                <>
+                {serverStatus.auto_restart && serverStatus.restart_state === "waiting" &&
+                    <div className="mb-4 text-orange" data-testid="restart-state">
+                        Factorio crashed. Automatic restart {serverStatus.restart_attempt} of {serverStatus.restart_max} in {serverStatus.restart_in} seconds.
+                    </div>
+                }
+                {serverStatus.auto_restart && serverStatus.restart_state === "gave_up" &&
+                    <div className="mb-4 text-red" data-testid="restart-state">
+                        Factorio crashed {serverStatus.restart_max} times in a row. Automatic restart gave up, start the server manually.
+                    </div>
+                }
+                {serverStatus.port_lock &&
+                    <div className="mb-4 text-gray-light">The game port is fixed by the server configuration.</div>
+                }
                 <div className="lg:flex">
                     { serverStatus.running
                         ? <>
@@ -82,7 +103,7 @@ const Controls = ({serverStatus}) => {
                             <div className="lg:w-1/5 mb-2 mr-0 lg:mr-4">
                                 <div className="font-bold">IP</div>
                                 <Input
-                                    defaultValue={"0.0.0.0"}
+                                    defaultValue={serverStatus.bindip || "0.0.0.0"}
                                     disabled={isDisabled}
                                     register={register('ip',{required: true, pattern: /^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$/})}
                                 />
@@ -92,13 +113,14 @@ const Controls = ({serverStatus}) => {
                                 <div className="font-bold">Port</div>
                                 <Input
                                     type="number"
-                                    min={1}
+                                    min={1024}
                                     max={65535}
-                                    defaultValue={"34197"}
+                                    defaultValue={String(serverStatus.port || 34197)}
+                                    readOnly={serverStatus.port_lock}
                                     disabled={isDisabled}
-                                    register={register('port',{required: true, min: 1, max: 65535})}
+                                    register={register('port',{required: true, min: 1024, max: 65535})}
                                 />
-                                <Error error={errors.port} message="Port is required within range 1-65535"/>
+                                <Error error={errors.port} message="Port is required within range 1024-65535 (lower ports are privileged)"/>
                             </div>
                             <div className="lg:w-1/5 mb-2 mr-0 lg:mr-4">
                                 <div className="font-bold">Factorio Version</div>
@@ -122,10 +144,13 @@ const Controls = ({serverStatus}) => {
                         </>
                     }
                 </div>
+                </>
             }
             actions={
                 <div className="md:flex">
-                    {serverStatus.running
+                    {!serverStatus.running && serverStatus.restart_state === "waiting"
+                        ? <Button onClick={stopServer} isLoading={isStopping} size="sm" type="danger" className="w-full md:w-auto">Cancel Automatic Restart</Button>
+                        : serverStatus.running
                         ? <>
                             <Button onClick={stopServer} isLoading={isStopping} isDisabled={isKilling} size="sm" className="w-full md:w-auto mb-2 md:mb-0 md:mr-2" type="default">Save & Stop Server</Button>
                             <Button onClick={killServer} isLoading={isKilling} isDisabled={isStopping} size="sm" type="danger" className="w-full md:w-auto">Kill Server</Button>

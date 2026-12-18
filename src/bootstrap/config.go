@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gorilla/securecookie"
@@ -34,6 +35,9 @@ type Flags struct {
 	GlibcLocation      string   `long:"glibc-loc" description:"Location glibc ld.so file if needed (ex. /opt/glibc-2.18/lib/ld-2.18.so). Default /opt/glibc-2.18/lib/ld-2.18.so" env:"FSM_GLIBC_LOCATION"`
 	GlibcLibLoc        string   `long:"glibc-lib-loc" description:"Location of glibc lib folder (ex. /opt/glibc-2.18/lib). Default /opt/glibc-2.18/lib" env:"FSM_GLIBC_LIB"`
 	Autostart          string   `long:"autostart" description:"Autostart factorio server on bootup of FSM [true/false/1/0]. Default false" env:"FSM_AUTOSTART"`
+	FactorioGamePort   int      `long:"game-port" description:"Default port of the Factorio game server (UDP), prefilled in the Controls form. Default 34197" env:"FSM_FACTORIO_PORT"`
+	GamePortLock       string   `long:"game-port-lock" description:"If true the game server always uses the configured game port, the port cannot be changed in the UI [true/false/1/0]. Default false" env:"FSM_FACTORIO_PORT_LOCK"`
+	AutoRestart        string   `long:"auto-restart" description:"Restart the Factorio server with exponential backoff when it crashes [true/false/1/0]. Default false" env:"FSM_AUTO_RESTART"`
 	ModPackDir         string   `long:"mod-pack-dir" description:"Directory to store mod packs. Default ./mod_packs" env:"FSM_MODPACK_DIR"`
 	TLSCert            string   `long:"tls-cert" description:"Path to a PEM certificate; together with --tls-key enables built-in HTTPS. Default empty (plain HTTP)" env:"FSM_TLS_CERT"`
 	TLSKey             string   `long:"tls-key" description:"Path to the PEM private key matching --tls-cert. Default empty (plain HTTP)" env:"FSM_TLS_KEY"`
@@ -54,6 +58,22 @@ var publicRconPasswords = map[string]bool{
 	"factorio_rcon": true,
 	// conf.json.example of develop after #446 (committed by accident)
 	"crUKEVEtEnhVOevRIjhruPEX": true,
+}
+
+// Game ports below MinGamePort are privileged ports, the game server must not use them.
+const (
+	MinGamePort     = 1024
+	MaxGamePort     = 65535
+	DefaultGamePort = 34197
+)
+
+// ValidateGamePort is the one check for every game port that is accepted:
+// the start request, conf.json, the --game-port flag and the remembered port.
+func ValidateGamePort(port int) error {
+	if port < MinGamePort || port > MaxGamePort {
+		return fmt.Errorf("invalid game port %d: it must be between %d and %d (ports below %d are privileged)", port, MinGamePort, MaxGamePort, MinGamePort)
+	}
+	return nil
 }
 
 // FlexBool is a bool that can be read from JSON as true/false, "true"/"false"
@@ -107,7 +127,9 @@ type Config struct {
 	FactorioRconPort        int      `json:"rcon_port,omitempty"`
 	FactorioRconPass        string   `json:"rcon_pass,omitempty"`
 	FactorioCredentialsFile string   `json:"factorio_credentials_file,omitempty"`
-	FactorioIP              string   `json:"factorio_ip,omitempty"`
+	FactorioIP              string   `json:"factorio_ip,omitempty"`   // game bind address, remembered from the last start
+	FactorioPort            int      `json:"factorio_port,omitempty"` // game port, remembered from the last start
+	FactorioPortLock        FlexBool `json:"factorio_port_lock"`      // always use FactorioPort, ignore what the UI sends
 	FactorioAdminFile       string   `json:"factorio_admin_file,omitempty"`
 	ServerIP                string   `json:"server_ip,omitempty"`
 	ServerPort              string   `json:"server_port,omitempty"`
@@ -122,7 +144,9 @@ type Config struct {
 	GlibcLocation           string   `json:"-"`
 	GlibcLibLoc             string   `json:"-"`
 	Autostart               FlexBool `json:"autostart"`
-	ConsoleCacheSize        int      `json:"console_cache_size,omitempty"` // the amount of cached lines, inside the factorio output cache
+	AutoRestart             FlexBool `json:"auto_restart"`                        // restart the game server after a crash
+	AutoRestartMaxAttempts  int      `json:"auto_restart_max_attempts,omitempty"` // consecutive restarts before giving up. Default 5
+	ConsoleCacheSize        int      `json:"console_cache_size,omitempty"`        // the amount of cached lines, inside the factorio output cache
 	ConsoleLogFile          string   `json:"console_log_file,omitempty"`
 	ChatLogFile             string   `json:"chat_log_file,omitempty"` // separate log file for chat (incl join/quit)
 	Secure                  bool     `json:"secure"`                  // set to `true` to mark session cookies Secure (requires HTTPS). Default: `false`
@@ -152,6 +176,9 @@ func defaultFlags() Flags {
 		GlibcLocation:      "/opt/glibc-2.18/lib/ld-2.18.so",
 		GlibcLibLoc:        "/opt/glibc-2.18/lib",
 		Autostart:          "false",
+		FactorioGamePort:   DefaultGamePort,
+		GamePortLock:       "false",
+		AutoRestart:        "false",
 		ModPackDir:         "./mod_packs",
 		AuthMode:           AuthModeLocal,
 		ProxyAuthHeader:    "Remote-User",
@@ -166,8 +193,10 @@ func NewConfig(args []string) Config {
 	if err != nil {
 		log.Fatalf("Error loading configuration: %s", err)
 	}
+	configMu.Lock()
 	instantiated = cfg
-	return instantiated
+	configMu.Unlock()
+	return cfg
 }
 
 // LoadConfig is like NewConfig but returns errors instead of exiting.
@@ -199,9 +228,16 @@ func LoadConfig(args []string) (Config, error) {
 	}
 	opts.ProxyTrustedCIDRs = cidrs
 
-	if opts.Autostart != "" {
-		if _, err := ParseBool(opts.Autostart); err != nil {
-			return Config{}, fmt.Errorf("autostart: %w", err)
+	for name, val := range map[string]string{"autostart": opts.Autostart, "game-port-lock": opts.GamePortLock, "auto-restart": opts.AutoRestart} {
+		if val != "" {
+			if _, err := ParseBool(val); err != nil {
+				return Config{}, fmt.Errorf("%s: %w", name, err)
+			}
+		}
+	}
+	if opts.FactorioGamePort != 0 { // 0 = not set
+		if err := ValidateGamePort(opts.FactorioGamePort); err != nil {
+			return Config{}, fmt.Errorf("game-port: %w", err)
 		}
 	}
 
@@ -290,6 +326,15 @@ func (f *Flags) overlay(o Flags) {
 	if o.Autostart != "" {
 		f.Autostart = o.Autostart
 	}
+	if o.FactorioGamePort != 0 {
+		f.FactorioGamePort = o.FactorioGamePort
+	}
+	if o.GamePortLock != "" {
+		f.GamePortLock = o.GamePortLock
+	}
+	if o.AutoRestart != "" {
+		f.AutoRestart = o.AutoRestart
+	}
 	if o.ModPackDir != "" {
 		f.ModPackDir = o.ModPackDir
 	}
@@ -350,6 +395,17 @@ func (config *Config) applyExplicit(o Flags) {
 		v, _ := ParseBool(o.Autostart) // validated before
 		config.Autostart = FlexBool(v)
 	}
+	if o.FactorioGamePort != 0 {
+		config.FactorioPort = o.FactorioGamePort
+	}
+	if o.GamePortLock != "" {
+		v, _ := ParseBool(o.GamePortLock)
+		config.FactorioPortLock = FlexBool(v)
+	}
+	if o.AutoRestart != "" {
+		v, _ := ParseBool(o.AutoRestart)
+		config.AutoRestart = FlexBool(v)
+	}
 	if o.ModPackDir != "" {
 		config.FactorioModPackDir = o.ModPackDir
 	}
@@ -377,14 +433,92 @@ func joinDir(dir, p string) string {
 	return filepath.Join(dir, p)
 }
 
+var configMu sync.RWMutex
+
 func GetConfig() Config {
+	configMu.RLock()
+	defer configMu.RUnlock()
 	return instantiated
 }
 
 // SetConfig replaces the global config. It exists so tests can restore the
 // config they found after pointing it at a temporary directory.
 func SetConfig(c Config) {
+	configMu.Lock()
+	defer configMu.Unlock()
 	instantiated = c
+}
+
+// SaveGameBind remembers the bind address and port the game server was last
+// started with, in memory and in conf.json, so that the Controls form is
+// prefilled with them after a restart of the manager. Other keys of conf.json
+// are kept untouched. Nothing is written when the values did not change.
+func SaveGameBind(ip string, port int) error {
+	if err := ValidateGamePort(port); err != nil {
+		return err
+	}
+	configMu.Lock()
+	defer configMu.Unlock()
+	if instantiated.FactorioIP == ip && instantiated.FactorioPort == port {
+		return nil
+	}
+
+	if instantiated.ConfFile != "" {
+		if err := updateConfKeys(instantiated.ConfFile, map[string]interface{}{
+			"factorio_ip":   ip,
+			"factorio_port": port,
+		}); err != nil {
+			return err
+		}
+	}
+	instantiated.FactorioIP = ip
+	instantiated.FactorioPort = port
+	return nil
+}
+
+// updateConfKeys sets the given top-level keys in a JSON config file. The file
+// is replaced atomically and is never touched if it is not valid JSON.
+func updateConfKeys(path string, values map[string]interface{}) error {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("reading config file %s: %w", path, err)
+	}
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &keys); err != nil {
+		return fmt.Errorf("config file %s is not valid JSON, not updating it: %w", path, err)
+	}
+	for k, v := range values {
+		enc, err := json.Marshal(v)
+		if err != nil {
+			return err
+		}
+		keys[k] = enc
+	}
+	out, err := json.MarshalIndent(keys, "", "\t")
+	if err != nil {
+		return err
+	}
+
+	mode := os.FileMode(0o600)
+	if info, err := os.Stat(path); err == nil {
+		mode = info.Mode().Perm()
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".conf-*.tmp")
+	if err != nil {
+		return fmt.Errorf("updating config file %s: %w", path, err)
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(append(out, '\n')); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp.Name(), mode); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }
 
 func readJSONFile(path string, v interface{}) error {
@@ -488,6 +622,12 @@ func (config *Config) updateConfigFile() (map[string]json.RawMessage, error) {
 
 // finish derives the remaining values after all sources are merged.
 func (config *Config) finish() {
+	// a bad remembered/configured port must not break startup
+	if err := ValidateGamePort(config.FactorioPort); err != nil {
+		log.Printf("WARNING: ignoring factorio_port in the configuration, using %d instead: %s", DefaultGamePort, err)
+		config.FactorioPort = DefaultGamePort
+	}
+
 	if !filepath.IsAbs(config.SettingsFile) {
 		config.SettingsFile = filepath.Join(config.FactorioConfigDir, config.SettingsFile)
 	}
@@ -520,6 +660,12 @@ func randomPort() int {
 func (config *Config) mapFlags(flags Flags) {
 	autostart, _ := ParseBool(flags.Autostart)
 	config.Autostart = FlexBool(autostart)
+	gamePortLock, _ := ParseBool(flags.GamePortLock)
+	config.FactorioPortLock = FlexBool(gamePortLock)
+	autoRestart, _ := ParseBool(flags.AutoRestart)
+	config.AutoRestart = FlexBool(autoRestart)
+	config.AutoRestartMaxAttempts = 5
+	config.FactorioPort = flags.FactorioGamePort
 	config.GlibcCustom = flags.GlibcCustom
 	config.GlibcLocation = flags.GlibcLocation
 	config.GlibcLibLoc = flags.GlibcLibLoc

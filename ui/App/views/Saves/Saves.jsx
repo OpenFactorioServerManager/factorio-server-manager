@@ -35,16 +35,9 @@ const Saves = ({serverStatus}) => {
         <>
             <div className="lg:flex mb-6">
                 <Panel
-                    title="Create Save"
+                    title={serverStatus.running ? "Save Running Game" : "Create Save"}
                     className="lg:w-1/2 lg:mr-3 mb-6 lg:mb-0"
-                    content={
-                        serverStatus.running
-                            ? <p className="text-red-light pt-4 pb-24">
-                                Create a new Save is only possible if the Factorio server is
-                                not running.
-                            </p>
-                            : <CreateSaveForm onSuccess={updateList}/>
-                    }
+                    content={<CreateSaveForm onSuccess={updateList} serverRunning={serverStatus.running}/>}
                 />
                 <Panel
                     title="Upload Save"

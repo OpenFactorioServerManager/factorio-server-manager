@@ -8,6 +8,9 @@
 	"server_ip": "0.0.0.0",
 	"server_port": "80",
 	"factorio_ip": "0.0.0.0",
+	"factorio_port": 34197,
+	"factorio_port_lock": false,
+	"auto_restart": false,
 	"rcon_port": 0,
 	"max_upload_size": 2000000,
 	"secure": false
