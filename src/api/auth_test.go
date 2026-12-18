@@ -9,9 +9,19 @@ import (
 	"gorm.io/gorm"
 )
 
+// closeOnCleanup closes the sqlite handle before TempDir removal (required on Windows).
+func closeOnCleanup(t *testing.T, db *gorm.DB) {
+	t.Cleanup(func() {
+		if sqlDB, err := db.DB(); err == nil {
+			sqlDB.Close()
+		}
+	})
+}
+
 func newTestAuth(t *testing.T) *Auth {
 	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/users.db"), nil)
 	require.NoError(t, err)
+	closeOnCleanup(t, db)
 	require.NoError(t, renameDuplicateUsers(db))
 	require.NoError(t, db.AutoMigrate(&User{}))
 	return &Auth{db: db}
@@ -32,6 +42,7 @@ func TestAddUserRejectsDuplicate(t *testing.T) {
 func TestRenameDuplicateUsers(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/users.db"), nil)
 	require.NoError(t, err)
+	closeOnCleanup(t, db)
 	// old schema: no unique index
 	type legacyUser struct {
 		gorm.Model
