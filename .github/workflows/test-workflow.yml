@@ -53,6 +53,7 @@ jobs:
             go test ./... -v
           fi
       - if: contains(matrix.os, 'windows')
+        shell: pwsh
         run: |
           cd src
           if ([Environment]::GetEnvironmentVariable('factorio_password', 'Machine')) {
