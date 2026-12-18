@@ -59,6 +59,10 @@ func newSecEnv(t *testing.T) *secEnv {
 	_, err = testenv.Setup(env.Dir)
 	require.NoError(t, err)
 
+	// the global config points into this test's temp dir; put a still existing one back
+	// afterwards so tests that rely on the config from TestMain keep working (-count=N)
+	t.Cleanup(restoreBaseConfig)
+
 	s := &secEnv{Env: env, router: NewRouter(), outside: filepath.Join(env.Dir, "outside")}
 	require.NoError(t, os.MkdirAll(s.outside, 0o755))
 
@@ -74,6 +78,25 @@ func newSecEnv(t *testing.T) *secEnv {
 }
 
 var tmpDirsToClean []string
+
+var (
+	baseDirOnce sync.Once
+	baseDir     string
+)
+
+func restoreBaseConfig() {
+	baseDirOnce.Do(func() {
+		dir, err := os.MkdirTemp("", "fsm-base")
+		if err != nil {
+			panic(err)
+		}
+		baseDir = dir
+		tmpDirsToClean = append(tmpDirsToClean, dir)
+	})
+	if _, err := testenv.Setup(baseDir); err != nil {
+		panic(err)
+	}
+}
 
 func (s *secEnv) do(t *testing.T, method, target, body string, hdr map[string]string) *httptest.ResponseRecorder {
 	t.Helper()
