@@ -7,10 +7,13 @@ import (
 	"io"
 	"io/ioutil"
 	"log"
+	"mime"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -132,13 +135,17 @@ func ListSaves(w http.ResponseWriter, r *http.Request) {
 }
 
 func DLSave(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/octet-stream")
-	config := bootstrap.GetConfig()
 	vars := mux.Vars(r)
 	save := vars["save"]
-	saveName := filepath.Join(config.FactorioSavesDir, save)
+	saveName, err := factorio.SavePath(save)
+	if err != nil {
+		log.Printf("rejected save name %q: %s", save, err)
+		http.Error(w, "invalid save name", http.StatusBadRequest)
+		return
+	}
 
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s\"", save))
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": save}))
 	log.Printf("%s downloading: %s", r.Host, saveName)
 
 	http.ServeFile(w, r, saveName)
@@ -153,18 +160,34 @@ func UploadSave(w http.ResponseWriter, r *http.Request) {
 
 	log.Println("Uploading save file")
 
-	r.ParseMultipartForm(32 << 20)
-	config := bootstrap.GetConfig()
+	if err := r.ParseMultipartForm(32 << 20); err != nil || r.MultipartForm == nil {
+		resp = fmt.Sprintf("Error reading uploaded form: %v", err)
+		log.Println(resp)
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
 
-	for _, saveFile := range r.MultipartForm.File["savefile"] {
-		ext := filepath.Ext(saveFile.Filename)
-		if ext != ".zip" {
+	// validate all names first, so a bad one does not leave a partial upload behind
+	saveFiles := r.MultipartForm.File["savefile"]
+	paths := make([]string, len(saveFiles))
+	for i, saveFile := range saveFiles {
+		if ext := filepath.Ext(saveFile.Filename); ext != ".zip" {
 			// Only zip-files allowed
 			resp = fmt.Sprintf("Fileformat {%s} is not allowed", ext)
 			w.WriteHeader(http.StatusUnsupportedMediaType)
 			return
 		}
+		path, err := factorio.SavePath(saveFile.Filename)
+		if err != nil {
+			resp = fmt.Sprintf("Invalid save file name: %s", err)
+			log.Println(resp)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		paths[i] = path
+	}
 
+	for i, saveFile := range saveFiles {
 		file, err := saveFile.Open()
 		if err != nil {
 			resp = fmt.Sprintf("Error opening uploaded saveFile: %s", err)
@@ -174,7 +197,7 @@ func UploadSave(w http.ResponseWriter, r *http.Request) {
 		}
 		defer file.Close()
 
-		out, err := os.Create(filepath.Join(config.FactorioSavesDir, saveFile.Filename))
+		out, err := os.Create(paths[i])
 		if err != nil {
 			resp = fmt.Sprintf("Error creating new savefile to copy uploaded on to: %s", err)
 			log.Println(resp)
@@ -208,6 +231,13 @@ func RemoveSave(w http.ResponseWriter, r *http.Request) {
 
 	vars := mux.Vars(r)
 	name := vars["save"]
+
+	if _, err = factorio.SavePath(name); err != nil {
+		resp = fmt.Sprintf("Invalid save name {%s}: %s", name, err)
+		log.Println(resp)
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
 
 	save, err := factorio.FindSave(name)
 	if err != nil {
@@ -243,13 +273,18 @@ func CreateSaveHandler(w http.ResponseWriter, r *http.Request) {
 	saveName := vars["save"]
 
 	if saveName == "" {
-		resp = fmt.Sprintf("Error creating save, no save name provided: %s", err)
+		resp = "Error creating save, no save name provided"
 		log.Println(resp)
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	config := bootstrap.GetConfig()
-	saveFile := filepath.Join(config.FactorioSavesDir, saveName)
+	saveFile, err := factorio.SavePath(saveName)
+	if err != nil {
+		resp = fmt.Sprintf("Error creating save, invalid save name: %s", err)
+		log.Println(resp)
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
 	cmdOut, err := factorio.CreateSave(saveFile)
 	if err != nil {
 		resp = fmt.Sprintf("Error creating save {%s}: %s", saveName, err)
@@ -339,6 +374,27 @@ func StartServer(w http.ResponseWriter, r *http.Request) {
 	// Check if savefile was submitted with request to start server.
 	if server.Savefile == "" {
 		resp = "Error starting Factorio server: No save file provided"
+		log.Println(resp)
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+
+	if server.Savefile != "Load Latest" && !strings.HasPrefix(server.Savefile, "Load Latest (") {
+		if _, err = factorio.SavePath(server.Savefile); err != nil {
+			resp = fmt.Sprintf("Error starting Factorio server: invalid save file name: %s", err)
+			log.Println(resp)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+	}
+	if server.BindIP != "" && net.ParseIP(server.BindIP) == nil {
+		resp = "Error starting Factorio server: invalid bind ip"
+		log.Println(resp)
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	if server.Port < 0 || server.Port > 65535 {
+		resp = "Error starting Factorio server: invalid port"
 		log.Println(resp)
 		w.WriteHeader(http.StatusBadRequest)
 		return

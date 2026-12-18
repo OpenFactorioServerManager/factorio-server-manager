@@ -12,7 +12,11 @@ import (
 	"strings"
 
 	"github.com/OpenFactorioServerManager/factorio-server-manager/lockfile"
+	"github.com/OpenFactorioServerManager/factorio-server-manager/safepath"
 )
+
+// maxInfoJSONSize bounds how much of an info.json inside an (untrusted) mod zip is read.
+const maxInfoJSONSize = 1 << 20
 
 type ModInfoList struct {
 	Mods        []ModInfo `json:"mods"`
@@ -63,15 +67,16 @@ func (modInfoList *ModInfoList) listInstalledMods() error {
 
 			zipFile, err := zip.OpenReader(path)
 			if err != nil {
-				log.Fatalln(err)
-				return err
+				log.Printf("skipping unreadable mod zip %s: %s", path, err)
+				return nil
 			}
 			defer zipFile.Close()
 
 			var modInfo ModInfo
 			err = modInfo.getModInfo(&zipFile.Reader)
 			if err != nil {
-				log.Fatalf("Error in getModInfo: %s", err)
+				log.Printf("skipping mod zip %s, error in getModInfo: %s", path, err)
+				return nil
 			}
 
 			modInfo.FileName = info.Name()
@@ -170,13 +175,13 @@ func (modInfo *ModInfo) getModInfo(reader *zip.Reader) error {
 			rc, err := singleFile.Open()
 
 			if err != nil {
-				log.Fatal(err)
+				log.Print(err)
 				return err
 			}
 
-			byteArray, err := ioutil.ReadAll(rc)
+			byteArray, err := ioutil.ReadAll(io.LimitReader(rc, maxInfoJSONSize))
 			if err != nil {
-				log.Fatal(err)
+				log.Print(err)
 				return err
 			}
 			err = rc.Close()
@@ -187,7 +192,7 @@ func (modInfo *ModInfo) getModInfo(reader *zip.Reader) error {
 
 			err = json.Unmarshal(byteArray, modInfo)
 			if err != nil {
-				log.Fatalln(err)
+				log.Print(err)
 				return err
 			}
 
@@ -202,7 +207,11 @@ func (modInfoList *ModInfoList) createMod(modName string, fileName string, modFi
 	var err error
 
 	//save uploaded file
-	filePath := filepath.Join(modInfoList.Destination, fileName)
+	filePath, err := safepath.JoinFile(modInfoList.Destination, fileName, ".zip")
+	if err != nil {
+		log.Printf("rejected mod file name %q: %s", fileName, err)
+		return err
+	}
 	newFile, err := os.Create(filePath)
 	if err != nil {
 		log.Printf("error on creating new file - %s: %s", fileName, err)

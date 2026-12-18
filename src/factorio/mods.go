@@ -133,6 +133,10 @@ func ModStartUp() {
 			}
 
 			for _, modFile := range modPackFile.File {
+				if modFile.FileInfo().IsDir() || filepath.Ext(modFile.Name) != ".zip" {
+					log.Printf("skipping non-mod entry %q in old modpack", modFile.Name)
+					continue
+				}
 				modFileRc, err := modFile.Open()
 				if err != nil {
 					log.Printf("error opening mod_file: %s", err)

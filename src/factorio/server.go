@@ -263,7 +263,12 @@ func (server *Server) Run() error {
 	if strings.HasPrefix(server.Savefile, "Load Latest") {
 		args = append(args, "--start-server-load-latest")
 	} else {
-		args = append(args, "--start-server", filepath.Join(config.FactorioSavesDir, server.Savefile))
+		savePath, err := SavePath(server.Savefile)
+		if err != nil {
+			log.Printf("rejected save file name %q: %s", server.Savefile, err)
+			return err
+		}
+		args = append(args, "--start-server", savePath)
 	}
 
 	// Write chat log to a different file if requested (if not it will be mixed-in with the default logfile)

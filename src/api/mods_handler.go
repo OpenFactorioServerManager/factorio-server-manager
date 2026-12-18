@@ -3,6 +3,7 @@ package api
 import (
 	"archive/zip"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -13,7 +14,17 @@ import (
 	"github.com/OpenFactorioServerManager/factorio-server-manager/bootstrap"
 	"github.com/OpenFactorioServerManager/factorio-server-manager/factorio"
 	"github.com/OpenFactorioServerManager/factorio-server-manager/lockfile"
+	"github.com/OpenFactorioServerManager/factorio-server-manager/safepath"
 )
+
+// statusForError maps validation errors (bad names, bad download urls) to 400
+// and everything else to the given default status.
+func statusForError(err error, def int) int {
+	if errors.Is(err, safepath.ErrInvalidName) || errors.Is(err, factorio.ErrInvalidDownloadURL) {
+		return http.StatusBadRequest
+	}
+	return def
+}
 
 func CreateNewMods(w http.ResponseWriter) (modList factorio.Mods, resp interface{}, err error) {
 	config := bootstrap.GetConfig()
@@ -183,7 +194,7 @@ func ModUpdateHandler(w http.ResponseWriter, r *http.Request) {
 	err = mods.UpdateMod(modData.Name, modData.DownloadUrl, modData.Filename)
 	if err != nil {
 		resp = fmt.Sprintf("Error updating mod {%s}: %s", modData.Name, err)
-		w.WriteHeader(http.StatusInternalServerError)
+		w.WriteHeader(statusForError(err, http.StatusInternalServerError))
 		return
 	}
 
@@ -232,11 +243,18 @@ func ModUploadHandler(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			resp = fmt.Sprintf("error saving file to mods: %s", err)
 			log.Println(resp)
-			w.WriteHeader(http.StatusInternalServerError)
+			w.WriteHeader(statusForError(err, http.StatusInternalServerError))
 			return
 		}
 	} else if fileHeader.Filename == "mod-settings.dat" || fileHeader.Filename == "mod-list.json" {
-		modsDir := filepath.Join(bootstrap.GetConfig().FactorioModsDir, fileHeader.Filename)
+		// only the two fixed names above reach this point; still go through the shared check
+		modsDir, err := safepath.Join(bootstrap.GetConfig().FactorioModsDir, fileHeader.Filename)
+		if err != nil {
+			resp = fmt.Sprintf("invalid file name: %s", err)
+			log.Println(resp)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
 		file, err := os.Create(modsDir)
 		if err != nil {
 			resp = fmt.Sprintf("error creating %s: %s", fileHeader.Filename, err)
@@ -244,6 +262,7 @@ func ModUploadHandler(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
+		defer file.Close()
 		_, err = io.Copy(file, formFile)
 		if err != nil {
 			resp = fmt.Sprintf("error saving %s: %s", fileHeader.Filename, err)
@@ -342,8 +361,13 @@ func LoadModsFromSaveHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	config := bootstrap.GetConfig()
-	path := filepath.Join(config.FactorioSavesDir, saveFileStruct.Name)
+	path, err := factorio.SavePath(saveFileStruct.Name)
+	if err != nil {
+		resp = fmt.Sprintf("invalid save name: %v", err)
+		log.Println(resp)
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
 
 	f, err := factorio.OpenArchiveFile(path, "level.dat", "level-init.dat")
 	if err != nil {

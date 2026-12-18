@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"github.com/OpenFactorioServerManager/factorio-server-manager/bootstrap"
+	"github.com/OpenFactorioServerManager/factorio-server-manager/safepath"
 )
 
 type ModPackMap map[string]*ModPack
@@ -94,7 +95,11 @@ func (modPackMap *ModPackMap) ListInstalledModPacks() []ModPackResult {
 func (modPackMap *ModPackMap) CreateModPack(modPackName string) error {
 	var err error
 	config := bootstrap.GetConfig()
-	modPackFolder := filepath.Join(config.FactorioModPackDir, modPackName)
+	modPackFolder, err := safepath.Join(config.FactorioModPackDir, modPackName)
+	if err != nil {
+		log.Printf("rejected modpack name %q: %s", modPackName, err)
+		return err
+	}
 
 	if modPackMap.CheckModPackExists(modPackName) == true {
 		log.Printf("ModPack %s already existis", modPackName)
@@ -163,7 +168,11 @@ func (modPackMap *ModPackMap) CreateModPack(modPackName string) error {
 func (modPackMap *ModPackMap) CreateEmptyModPack(packName string) error {
 	var err error
 	config := bootstrap.GetConfig()
-	modPackFolder := filepath.Join(config.FactorioModPackDir, packName)
+	modPackFolder, err := safepath.Join(config.FactorioModPackDir, packName)
+	if err != nil {
+		log.Printf("rejected modpack name %q: %s", packName, err)
+		return err
+	}
 
 	if modPackMap.CheckModPackExists(packName) == true {
 		log.Printf("ModPack %s already existis", packName)
@@ -198,7 +207,12 @@ func (modPackMap *ModPackMap) CheckModPackExists(modPackName string) bool {
 func (modPackMap *ModPackMap) DeleteModPack(modPackName string) error {
 	var err error
 	config := bootstrap.GetConfig()
-	modPackDir := filepath.Join(config.FactorioModPackDir, modPackName)
+	// RemoveAll on an unchecked name could delete arbitrary directories
+	modPackDir, err := safepath.Join(config.FactorioModPackDir, modPackName)
+	if err != nil {
+		log.Printf("rejected modpack name %q: %s", modPackName, err)
+		return err
+	}
 
 	err = os.RemoveAll(modPackDir)
 	if err != nil {

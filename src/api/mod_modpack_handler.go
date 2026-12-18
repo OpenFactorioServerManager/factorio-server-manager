@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -97,7 +98,7 @@ func ModPackCreateHandler(w http.ResponseWriter, r *http.Request) {
 
 	err = modPackMap.CreateModPack(modPackStruct.Name)
 	if err != nil {
-		w.WriteHeader(http.StatusInternalServerError)
+		w.WriteHeader(statusForError(err, http.StatusInternalServerError))
 		resp = fmt.Sprintf("Error creating modpack file: %s", err)
 		log.Println(resp)
 		return
@@ -145,7 +146,7 @@ func ModPackDownloadHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s.zip\"", modPackName))
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": modPackName + ".zip"}))
 
 	zipWriter := zip.NewWriter(w)
 	defer zipWriter.Close()
@@ -339,7 +340,7 @@ func ModPackModUpdateHandler(w http.ResponseWriter, r *http.Request) {
 	err = packMap[packName].Mods.UpdateMod(modPackStruct.ModName, modPackStruct.DownloadUrl, modPackStruct.Filename)
 
 	if err != nil {
-		w.WriteHeader(http.StatusInternalServerError)
+		w.WriteHeader(statusForError(err, http.StatusInternalServerError))
 		resp = fmt.Sprintf("Error updating mod {%s} in modpack {%s}: %s", modPackStruct.ModName, packName, err)
 		log.Println(resp)
 		return
@@ -414,12 +415,15 @@ func ModPackModUploadHandler(w http.ResponseWriter, r *http.Request) {
 	defer formFile.Close()
 
 	err, modPackMap, modPackName, resp := ReadModPackRequest(w, r)
+	if err != nil {
+		return
+	}
 
 	err = modPackMap[modPackName].Mods.UploadMod(formFile, fileHeader)
 	if err != nil {
 		resp = fmt.Sprintf("error saving file to modPack: %s", err)
 		log.Println(resp)
-		w.WriteHeader(http.StatusInternalServerError)
+		w.WriteHeader(statusForError(err, http.StatusInternalServerError))
 		return
 	}
 
@@ -458,7 +462,7 @@ func ModPackModPortalInstallHandler(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		resp = fmt.Sprintf("Error downloading a mod: %s", err)
 		log.Println(resp)
-		w.WriteHeader(http.StatusInternalServerError)
+		w.WriteHeader(statusForError(err, http.StatusInternalServerError))
 		return
 	}
 

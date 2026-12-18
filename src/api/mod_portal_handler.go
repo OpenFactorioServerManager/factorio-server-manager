@@ -49,7 +49,11 @@ func ModPortalModInfoHandler(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		resp = fmt.Sprintf("Error in getting mod details from mod portal: %s", err)
 		log.Println(resp)
-		w.WriteHeader(http.StatusInternalServerError)
+		if statusCode == http.StatusBadRequest {
+			w.WriteHeader(statusCode)
+		} else {
+			w.WriteHeader(http.StatusInternalServerError)
+		}
 		return
 	}
 
@@ -86,7 +90,7 @@ func ModPortalInstallHandler(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		resp = fmt.Sprintf("Error downloading a mod: %s", err)
 		log.Println(resp)
-		w.WriteHeader(http.StatusInternalServerError)
+		w.WriteHeader(statusForError(err, http.StatusInternalServerError))
 		return
 	}
 

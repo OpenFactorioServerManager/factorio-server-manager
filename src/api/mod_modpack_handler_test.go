@@ -21,6 +21,10 @@ import (
 func SetupModPacks(t *testing.T, empty bool, emptyMods bool) {
 	var err error
 
+	if !empty && !emptyMods && !portalAvailable {
+		t.Skip("needs mod portal credentials")
+	}
+
 	config := bootstrap.GetConfig()
 
 	// check if dev directory exists and create it
@@ -751,6 +755,7 @@ func TestModPackModPortalInstallHandler(t *testing.T) {
 	handlerFunc := ModPackModPortalInstallHandler
 
 	t.Run("success", func(t *testing.T) {
+		RequirePortal(t)
 		SetupModPacks(t, false, true)
 		defer CleanupModPacks(t)
 
@@ -784,6 +789,7 @@ func TestModPackModPortalInstallMultipleHandler(t *testing.T) {
 	handlerFunc := ModPackModPortalInstallMultipleHandler
 
 	t.Run("success", func(t *testing.T) {
+		RequirePortal(t)
 		SetupModPacks(t, false, true)
 		defer CleanupModPacks(t)
 

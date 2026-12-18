@@ -63,7 +63,11 @@ func ModPortalList() (interface{}, error, int) {
 func ModPortalModDetails(modId string) (ModPortalStruct, error, int) {
 	var mod ModPortalStruct
 
-	req, err := http.NewRequest(http.MethodGet, "https://mods.factorio.com/api/mods/"+modId, nil)
+	detailsURL, err := modPortalDetailsURL(modId)
+	if err != nil {
+		return mod, err, http.StatusBadRequest
+	}
+	req, err := http.NewRequest(http.MethodGet, detailsURL, nil)
 	if err != nil {
 		return mod, err, http.StatusInternalServerError
 	}

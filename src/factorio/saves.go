@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/OpenFactorioServerManager/factorio-server-manager/bootstrap"
+	"github.com/OpenFactorioServerManager/factorio-server-manager/safepath"
 )
 
 type Save struct {
@@ -60,7 +61,18 @@ func (s *Save) Remove() error {
 		return errors.New("save name cannot be blank")
 	}
 	config := bootstrap.GetConfig()
-	return os.Remove(filepath.Join(config.FactorioSavesDir, s.Name))
+	path, err := safepath.Join(config.FactorioSavesDir, s.Name)
+	if err != nil {
+		return err
+	}
+	return os.Remove(path)
+}
+
+// SavePath returns the path of the save with the given name inside the saves
+// directory. The name has to be a single, safe path element.
+func SavePath(name string) (string, error) {
+	config := bootstrap.GetConfig()
+	return safepath.Join(config.FactorioSavesDir, name)
 }
 
 // Create savefiles for Factorio

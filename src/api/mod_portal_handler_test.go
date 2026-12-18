@@ -14,6 +14,7 @@ func TestModPortalInstallHandler(t *testing.T) {
 	handlerFunc := ModPortalInstallHandler
 
 	t.Run("success", func(t *testing.T) {
+		RequirePortal(t)
 		SetupMods(t, true)
 		defer CleanupMods(t)
 
@@ -46,6 +47,7 @@ func TestModPortalInstallMultipleHandler(t *testing.T) {
 	handlerFunc := ModPortalInstallMultipleHandler
 
 	t.Run("success", func(t *testing.T) {
+		RequirePortal(t)
 		SetupMods(t, true)
 		defer CleanupMods(t)
 
