@@ -62,8 +62,32 @@ jobs:
             echo "run only short tests"
             go test ./... -v "-test.short"
           }
+  test-docker-entrypoint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v2
+      - name: Install jq
+        run: sudo apt-get install -y jq
+      - name: Unit tests for docker/entrypoint.sh and the image definition
+        run: bash docker/tests/entrypoint_test.sh
+  test-docker-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v2
+      - uses: actions/setup-node@v2
+        with:
+          node-version: '22'
+      - name: Setup go
+        uses: actions/setup-go@v2
+        with:
+          go-version: '1.26'
+      - run: make build; cp build/factorio-server-manager-linux.zip docker/factorio-server-manager-linux.zip
+      - name: Build image
+        run: docker build -f docker/Dockerfile-local -t fsm-smoke:ci docker/
+      - name: Container smoke test (persistence, TZ, PUID/PGID, volume warning)
+        run: bash docker/tests/smoke.sh fsm-smoke:ci
   docker-push:
-    needs:  [test-npm, test-go]
+    needs:  [test-npm, test-go, test-docker-entrypoint]
     runs-on: ubuntu-latest
     if: github.event_name == 'push' && github.ref != 'refs/heads/master'
     steps:

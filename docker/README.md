@@ -40,6 +40,38 @@ in `fsm-data/conf.json` (`"autostart": true`) or as arguments after the image na
 (`docker run ... IMAGE --autostart true`). Precedence: defaults < conf.json < environment < arguments.
 See the "Configuration" section of the main README for the full list.
 
+### Persistent data (important)
+
+The image declares these paths as `VOLUME`s. Without an explicit mapping Docker creates *anonymous* volumes (kept by `docker compose` on recreate, but easily lost, and hard to find), so map them yourself (the compose files already do):
+
+| Path in container | Contents |
+|---|---|
+| `/opt/fsm-data` | `conf.json`, `sqlite.db` (admin login and users), logs, `factorio.auth` (mod portal login) and `mod_packs/` |
+| `/opt/factorio/saves`, `/opt/factorio/mods`, `/opt/factorio/config` | saves, mods, Factorio configuration |
+
+If `/opt/fsm-data` is not an explicit mapping the entrypoint prints a `WARNING` at startup (it detects both a plain container
+layer and an anonymous volume), because everything stored there (including your admin password) is lost when the container is
+removed, or when the anonymous volume is discarded. This is typical for NAS/Unraid
+templates that don't map the path. Map it, e.g. `-v fsm-data:/opt/fsm-data`.
+
+**Upgrading:** `factorio.auth` and `mod_packs` used to live inside the container in `/opt/fsm`. They are now stored in
+`/opt/fsm-data` (`factorio_credentials_file` / `mod_pack_dir` in `conf.json`). On start, existing files are copied over once
+(they are never overwritten), so you can drop an old `./factorio-data/mod_packs:/opt/fsm/mod_packs` mount after the first start.
+Values you already set in `conf.json` are kept.
+
+### Time zone
+
+`tzdata` is installed, so set `TZ` (e.g. `TZ=America/Toronto`) to get log timestamps in your time zone.
+
+### Running as a non-root user (PUID / PGID)
+
+By default the container runs as root, as before. Set `PUID` (and optionally `PGID`, default = `PUID`) to run the
+manager and Factorio as that user, e.g. `-e PUID=1000 -e PGID=1000`. On start the entrypoint changes the owner of
+`/opt/fsm-data`, `/opt/factorio/saves|mods|config` (recursively, only if the top directory is owned by someone else) and
+`/opt/factorio` (the game files too, once, if they were installed by root), then drops privileges. Startup fails if the chown is not possible.
+Requires the `SETPCAP`/`NET_BIND_SERVICE` defaults (don't `cap_drop: ALL`) for port 80. Mounted host directories must be writable for that user.
+The default port 80 still works (the `NET_BIND_SERVICE` capability is kept); you can also use `FSM_PORT`. Certificate files for built-in HTTPS (`FSM_TLS_CERT`/`FSM_TLS_KEY`) must be readable by that user.
+
 ### Built-in HTTPS
 
 Instead of (or in addition to) a reverse proxy, the manager can serve HTTPS itself. Mount the certificate and set
@@ -80,13 +112,18 @@ By default container will download the latest version of factorio. If you want t
 the value of `FACTORIO_VERSION=latest` variable in the `docker-compose.yaml` file.
 Any version can be used. Using `latest` will download the newest beta version. Using `stable` will download the newest stable version.
 
+Factorio is only downloaded when the installed version differs from the wanted one: for an explicit version it is compared
+directly, for `stable`/`latest` the current version is looked up on factorio.com. Restarting the container therefore keeps
+the installed game (and any edits you made to files in `/opt/factorio`) untouched. If factorio.com can't be reached the
+installed version is kept.
+
 ## Accessing the application
 
 Go to the domain specified in your `.env` file in your web browser. If running on localhost access the application at http://localhost
 
 ### First start
 
-When container starts it begins to download Factorio headless server archive, and only after that Factorio Server Manager server starts.
+When container starts on an empty `/opt/factorio` it begins to download Factorio headless server archive, and only after that Factorio Server Manager server starts.
 So when docker-compose writes
 ```
 Creating factorio-server-manager ... done
@@ -113,7 +150,16 @@ If you want to update Factorio to the latest version:
 1. Save your game and stop Factorio server in FSM UI.
 2. Run `docker-compose restart` (or `docker-compose -f docker-compose.simple.yaml restart` if you are using simple configuration).
 
-After container starts, latest Factorio version will be downloaded and installed.
+After container starts, the newest version matching `FACTORIO_VERSION` will be downloaded and installed if it differs from the installed one.
+
+## Reverse proxies, Traefik and player IPs
+
+Factorio sees the source IP of each UDP packet. When game traffic is passed through a proxy (e.g. the Traefik UDP router in
+`docker-compose.yaml`) or Docker's userland proxy/NAT, **all players appear with the proxy's IP address**. Consequences:
+banning one player (or an IP-based ban after a kick) bans everybody, and per-IP limits apply to all players together.
+Traefik does not forward the client address for UDP, and Factorio does not understand PROXY protocol, so enabling
+ProxyProtocol does not fix this (it would break the connection). To keep real player IPs publish the game port directly
+(`"34197:34197/udp"`, as in `docker-compose.simple.yaml`) and only put the web UI (port 80) behind Traefik, or use host networking.
 
 ## Security
 
@@ -122,7 +168,14 @@ Authentication is supported in the application, but it is recommended to ensure 
 ## Development
 For development purposes it also has the ability to create the docker image from local sourcecode. This is done by running `build.sh` in the `docker` directory. This will delete all old executables and the node_modules directory (runs `make build`). The created docker image will have the tag `factorio-server-manager:dev`.
 
+### Tests
+* `bash docker/tests/entrypoint_test.sh` unit-tests `entrypoint.sh` (version skip, migration, PUID/PGID, volume warning) and the image definition; needs only bash and jq.
+* `docker/tests/smoke.sh IMAGE` runs a built image (persistence across recreate, `TZ`, `PUID`/`PGID`, warning); set `CONTAINER_CLI=podman` to use podman.
+
 ### Creating release bundles
+The local image takes its base image from the `BASE_IMAGE` build argument (default `ubuntu`), e.g. to avoid Docker Hub rate limits:
+`docker build --build-arg BASE_IMAGE=mirror.gcr.io/library/ubuntu -f Dockerfile-local -t factorio-server-manager:dev .`
+
 A Dockerfile-build file is included for creating the release bundles. Use Docker version 20 in order to use the BUILDKIT environment, some issues have been encountered with Docker version 19.
 
 To create the bundle build the Dockerfile-build file with the following command. The release bundles are output to the ./dist directory.
