@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -32,7 +33,7 @@ func TestInvalidFixtureZipDoesNotBreakListing(t *testing.T) {
 }
 
 func TestUnreadableEntryDoesNotBreakListing(t *testing.T) {
-	if os.Geteuid() == 0 {
+	if os.Geteuid() == 0 || runtime.GOOS == "windows" {
 		t.Skip("permissions are not enforced for root")
 	}
 	env := testenv.New(t)
@@ -139,7 +140,7 @@ func TestLoadModPackReplacesMods(t *testing.T) {
 }
 
 func TestLoadModPackFailureKeepsOldMods(t *testing.T) {
-	if os.Geteuid() == 0 {
+	if os.Geteuid() == 0 || runtime.GOOS == "windows" {
 		t.Skip("permissions are not enforced for root")
 	}
 	env := testenv.New(t)

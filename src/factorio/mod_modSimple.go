@@ -32,7 +32,9 @@ func newModSimpleList(destination string) (ModSimpleList, error) {
 		Destination: destination,
 	}
 
+	modListMu.Lock()
 	err = modSimpleList.listInstalledMods()
+	modListMu.Unlock()
 	if err != nil {
 		log.Printf("ModSimpleList ... error list installed mods: %s", err)
 		return modSimpleList, err
@@ -41,6 +43,7 @@ func newModSimpleList(destination string) (ModSimpleList, error) {
 	return modSimpleList, nil
 }
 
+// listInstalledMods must be called with modListMu held.
 func (modSimpleList *ModSimpleList) listInstalledMods() error {
 	var err error
 
