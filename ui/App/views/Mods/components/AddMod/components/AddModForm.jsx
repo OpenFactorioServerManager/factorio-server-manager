@@ -9,13 +9,17 @@ import {faExternalLinkAlt} from "@fortawesome/free-solid-svg-icons/faExternalLin
 import {faSpinner} from "@fortawesome/free-solid-svg-icons";
 import {trackProgress} from "../../../../../../progress";
 import SelectVersionForm from "./SelectVersionForm";
+import { useTranslation } from "react-i18next";
 
 const LinkModPortal = () => {
-    return <a href="https://mods.factorio.com" target="_blank" className="px-2 text-blue hover:text-blue-light">Mod
-        Portal <FontAwesomeIcon icon={faExternalLinkAlt}/></a>
+    const { t } = useTranslation();
+
+    return <a href="https://mods.factorio.com" target="_blank" className="px-2 text-blue hover:text-blue-light">{t("mods.add_mod.mod_portal")} <FontAwesomeIcon icon={faExternalLinkAlt}/></a>
 }
 
 const AddModForm = ({setIsFactorioAuthenticated, fuse, refetchInstalledMods}) => {
+
+    const { t, i18n } = useTranslation();
 
     const {register, watch, setValue, handleSubmit} = useForm();
     const [suggestedMods, setSuggestedMods] = useState([]);
@@ -67,7 +71,7 @@ const AddModForm = ({setIsFactorioAuthenticated, fuse, refetchInstalledMods}) =>
     const install = async release => {
         const modName = selectedMod.item.name;
         return trackProgress(
-            `Installing ${modName} ${release.version ?? ""}`.trim(),
+            t("mods.add_mod.installing", {name: `${modName} ${release.version ?? ""}`.trim()}),
             modsResource.portal.install(release.download_url, release.file_name, modName)
         ).then(refetchInstalledMods)
     }
@@ -104,11 +108,11 @@ const AddModForm = ({setIsFactorioAuthenticated, fuse, refetchInstalledMods}) =>
         <form onSubmit={handleSubmit(openSelectVersionModal)}>
             <SelectVersionForm isOpen={isModalOpen} releases={releases} install={install} close={() => setIsModalOpen(false)}/>
             <div className="mb-4 relative" >
-                <Label text="Mod" htmlFor="mod"/>
+                <Label text={t("mods.add_mod.mod")} htmlFor="mod"/>
                 { typeof fuse !== "undefined"
                     ? <Input register={register('mod',{required: true})} hasAutoComplete={false} onKeyDown={handleKeyDown}/>
                     : <div className="border border-gray-medium w-full py-2 px-3 text-white">
-                        <FontAwesomeIcon icon={faSpinner} spin={true}/> Loading List of Mods from <LinkModPortal/>
+                        <FontAwesomeIcon icon={faSpinner} spin={true} className="mr-2"/>{t("mods.add_mod.loading_mod_list")}<LinkModPortal/>
                     </div>
                 }
                 {suggestedMods.length > 0 &&
@@ -117,8 +121,8 @@ const AddModForm = ({setIsFactorioAuthenticated, fuse, refetchInstalledMods}) =>
                     </ul>
                 }
             </div>
-            <Button isDisabled={selectedMod === null} isSubmit={true} onClick={() => setIsModalOpen(true)} className="mr-2">Install</Button>
-            <Button onClick={logout} type="danger" className="mr-2">Logout</Button>
+            <Button isDisabled={selectedMod === null} isSubmit={true} onClick={() => setIsModalOpen(true)} className="mr-2">{t("install")}</Button>
+            <Button onClick={logout} type="danger" className="mr-2">{t("logout")}</Button>
             <LinkModPortal/>
         </form>
     )

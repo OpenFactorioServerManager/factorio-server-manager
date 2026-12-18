@@ -5,8 +5,11 @@ import modsResource from "../../../../api/resources/mods";
 import ModList from "./ModList";
 import ConfirmDialog from "../../../components/ConfirmDialog";
 import {trackProgress} from "../../../../progress";
+import {useTranslation} from "react-i18next";
 
 const ModPack = ({modPack, reloadModPacks, factorioVersion, reloadMods, disabled = false}) => {
+
+    const {t} = useTranslation();
 
     const [isLoading, setIsLoading] = useState(false);
     const [isLoadModPackDialogOpen, setIsLoadModPackDialogOpen] = useState(false);
@@ -63,7 +66,7 @@ const ModPack = ({modPack, reloadModPacks, factorioVersion, reloadMods, disabled
 
     const loadModPack = name => {
         setIsLoading(true)
-        return trackProgress(`Loading mod pack ${name}`, modsResource.packs.load(name))
+        return trackProgress(t("mods.mod_pack.loading", {name}), modsResource.packs.load(name))
             .then(reloadMods)
             .finally(() => setIsLoading(false))
     }
@@ -77,7 +80,7 @@ const ModPack = ({modPack, reloadModPacks, factorioVersion, reloadMods, disabled
                     onClick={toggleExpanded}>
                     <FontAwesomeIcon className="mr-2" icon={isExpanded ? faChevronDown : faChevronRight}/>
                     {modPack.name}
-                    <span className="text-sm text-gray-light ml-2">({modPack.mods?.mods?.length ?? 0} mods)</span>
+                    <span className="text-sm text-gray-light ml-2">({t("mods.mod_pack.mods_count", {count: modPack.mods?.mods?.length ?? 0})})</span>
                 </h2>
                 <div className="flex space-x-2">
                     {
@@ -89,8 +92,8 @@ const ModPack = ({modPack, reloadModPacks, factorioVersion, reloadMods, disabled
                                              icon={isLoading ? faSpinner : faUpload}
                             />
                             <ConfirmDialog
-                                title="Load ModPack"
-                                content={`Loading the ModPack ${modPack.name} will remove all installed Mods.`}
+                                title={t("mods.mod_pack.load_modpack")}
+                                content={t("mods.mod_pack.load_confirm_dialog", {name: modPack.name})}
                                 isOpen={isLoadModPackDialogOpen}
                                 close={() => setIsLoadModPackDialogOpen(false)}
                                 onSuccess={() => loadModPack(modPack.name)}

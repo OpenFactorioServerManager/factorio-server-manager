@@ -9,6 +9,7 @@ import FactorioLogin from "./AddMod/components/FactorioLogin";
 import ConfirmDialog from "../../../components/ConfirmDialog";
 import {errorMessage} from "../../../../api/client";
 import {trackProgress} from "../../../../progress";
+import {useTranslation} from "react-i18next";
 
 const statusStyle = {
     installed: "text-green",
@@ -17,21 +18,38 @@ const statusStyle = {
 };
 
 export const LoadModsResults = ({save, results}) => {
+    const {t} = useTranslation();
+    const statusLabel = status => {
+        switch (status) {
+            case "installed":
+                return t("mods.load_from_save.status_installed");
+            case "skipped":
+                return t("mods.load_from_save.status_skipped");
+            case "failed":
+                return t("mods.load_from_save.status_failed");
+            default:
+                return status;
+        }
+    };
     const count = status => results.filter(r => r.status === status).length;
 
     return (
         <div className="mt-4" data-testid="load-mods-results">
             <p className="font-bold mb-2">
-                Mods from save "{save}":
-                {" "}{count("installed")} installed, {count("skipped")} skipped, {count("failed")} failed
+                {t("mods.load_from_save.summary", {
+                    save,
+                    installed: count("installed"),
+                    skipped: count("skipped"),
+                    failed: count("failed")
+                })}
             </p>
             <table className="w-full text-left">
                 <thead>
                 <tr>
-                    <th className="pr-4">Mod</th>
-                    <th className="pr-4">Version</th>
-                    <th className="pr-4">Result</th>
-                    <th>Details</th>
+                    <th className="pr-4">{t("mods.load_from_save.mod")}</th>
+                    <th className="pr-4">{t("mods.add_mod.version")}</th>
+                    <th className="pr-4">{t("mods.load_from_save.result")}</th>
+                    <th>{t("mods.load_from_save.details")}</th>
                 </tr>
                 </thead>
                 <tbody>
@@ -39,7 +57,7 @@ export const LoadModsResults = ({save, results}) => {
                     <tr key={`${r.name}-${r.version}`}>
                         <td className="pr-4">{r.name}</td>
                         <td className="pr-4">{r.version}</td>
-                        <td className={`pr-4 font-bold ${statusStyle[r.status] || ""}`}>{r.status}</td>
+                        <td className={`pr-4 font-bold ${statusStyle[r.status] || ""}`}>{statusLabel(r.status)}</td>
                         <td>{r.message}</td>
                     </tr>
                 )}
@@ -50,6 +68,8 @@ export const LoadModsResults = ({save, results}) => {
 }
 
 const LoadMods = ({refreshMods}) => {
+
+    const {t} = useTranslation();
 
     const [saves, setSaves] = useState([]);
     const {register, reset, handleSubmit} = useForm();
@@ -77,7 +97,7 @@ const LoadMods = ({refreshMods}) => {
         setLoadModsData(data);
     }
 
-    const loadMods = data => trackProgress(`Loading mods from save ${data.save}`, loadModsFromSave(data));
+    const loadMods = data => trackProgress(t("mods.load_from_save.loading", {save: data.save}), loadModsFromSave(data));
 
     const loadModsFromSave = async data => {
         setLoadResult(undefined);
@@ -93,14 +113,14 @@ const LoadMods = ({refreshMods}) => {
 
             const failed = results.filter(r => r.status === "failed").length;
             if (failed > 0) {
-                window.flash(`Loaded mods from save file ${data.save}, but ${failed} mod(s) could not be installed.`, "red");
+                window.flash(t("mods.load_from_save.partial_failure", {save: data.save, count: failed}), "red");
             } else {
-                window.flash(`Mods are loaded from save file ${data.save}.`, "green");
+                window.flash(t("mods.mods_loaded_from_save", {save: data.save}), "green");
             }
         } catch (err) {
             // refresh anyway: delete-all may have succeeded before the failure
             refreshMods();
-            setLoadResult({save: data.save, error: errorMessage(err, "Loading the mods failed")});
+            setLoadResult({save: data.save, error: errorMessage(err, t("mods.load_from_save.load_failed"))});
         } finally {
             setIsLoading(false);
             setLoadModsData(undefined);
@@ -109,7 +129,7 @@ const LoadMods = ({refreshMods}) => {
 
     return isFactorioAuthenticated
         ? <form onSubmit={handleSubmit(loadModsRequested)}>
-            <Label text="Save" htmlFor="save"/>
+            <Label text={t("save")} htmlFor="save"/>
             <Select
                 register={register('save')}
                 className="mb-4"
@@ -119,10 +139,10 @@ const LoadMods = ({refreshMods}) => {
                     value: save.name
                 }))}
             />
-            <Button isSubmit={true} isDisabled={isDisabled} isLoading={isLoading}>Load</Button>
+            <Button isSubmit={true} isDisabled={isDisabled} isLoading={isLoading}>{t("load")}</Button>
             <ConfirmDialog
-                title="Load Mods from Save"
-                content={`Loading the Mods from Save "${loadModsData?.save}" will remove all currently installed Mods.`}
+                title={t("mods.load_mods_from_save")}
+                content={t("mods.load_confirm_dialog", {save: loadModsData?.save})}
                 isOpen={loadModsData !== undefined}
                 close={() => {
                     setIsLoading(false);
@@ -132,7 +152,7 @@ const LoadMods = ({refreshMods}) => {
             />
             {loadResult?.error &&
                 <p className="mt-4 text-red font-bold" data-testid="load-mods-error">
-                    Could not load the mods from save "{loadResult.save}": {loadResult.error}
+                    {t("mods.load_from_save.error", {save: loadResult.save, error: loadResult.error})}
                 </p>
             }
             {loadResult?.results && <LoadModsResults save={loadResult.save} results={loadResult.results}/>}

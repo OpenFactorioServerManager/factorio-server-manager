@@ -24,6 +24,8 @@ jobs:
       - uses: actions/setup-node@v2
         with:
           node-version: '22'
+      - name: Check UI translations (missing keys)
+        run: node scripts/check-i18n.js
       - run: make app/bundle
   test-go:
     strategy:

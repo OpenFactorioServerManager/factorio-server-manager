@@ -146,6 +146,18 @@ nginx (`auth_request`) works the same way: copy the auth response header with
 
 ## [Development](https://github.com/OpenFactorioServerManager/factorio-server-manager/wiki/Development)
 
+## Translations
+The web UI is translated with [i18next](https://www.i18next.com/). The language is
+picked from the browser on the first visit and can be changed with the *Language*
+button; the choice is stored in the browser (`localStorage`).
+
+To add a language, copy `ui/App/locales/en.json` to `ui/App/locales/<code>.json`,
+translate the values (keep the `{{placeholders}}` as they are) and register the
+file in `ui/App/i18n.js`. `npm run test:i18n` (also run by CI) fails if a language
+file misses a key of `en.json`, has extra or empty keys, or if the source uses a
+key that does not exist in `en.json`. Texts that are not translated yet should
+keep the English text so nothing is shown empty.
+
 ## Contributing
 1. Fork it!
 2. Checkout the develop branch, only use that as a base: `git checkout develop`

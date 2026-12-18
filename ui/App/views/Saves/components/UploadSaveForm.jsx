@@ -3,12 +3,14 @@ import React, {useState} from "react";
 import {useForm} from "react-hook-form";
 import saves from "../../../../api/resources/saves";
 import Error from "../../../components/Error";
+import {useTranslation} from "react-i18next";
 
 
 const UploadSaveForm = ({onSuccess}) => {
+    const {t} = useTranslation();
     const {register, handleSubmit, formState: {errors}} = useForm();
     const saveFileField = register('savefile', {required: true});
-    const [fileName, setFileName] = useState('Select File ...');
+    const [fileName, setFileName] = useState(null);
 
     const onSubmit = (data, e) => {
         saves.upload(data.savefile[0]).then(_ => {
@@ -21,7 +23,7 @@ const UploadSaveForm = ({onSuccess}) => {
         <form onSubmit={handleSubmit(onSubmit)}>
             <div className="mb-6">
                 <label className="block text-white text-sm font-bold mb-2" htmlFor="password">
-                    Save File
+                    {t("saves.upload_form.file_name")}
                 </label>
                 <div className="relative bg-white shadow text-black w-full">
                     <input
@@ -32,11 +34,11 @@ const UploadSaveForm = ({onSuccess}) => {
                             setFileName(e.currentTarget.files[0].name);
                         }}
                         type="file"/>
-                    <div className="px-2 py-3">{fileName}</div>
+                    <div className="px-2 py-3">{fileName ?? t("saves.upload_form.select_file")}</div>
                 </div>
-                <Error error={errors.savefile} message="Savefile is required"/>
+                <Error error={errors.savefile} message={t("saves.upload_form.save_file_error_message")}/>
             </div>
-            <Button type="success" isSubmit={true}>Upload</Button>
+            <Button type="success" isSubmit={true}>{t("saves.upload_form.upload")}</Button>
         </form>
     )
 }
