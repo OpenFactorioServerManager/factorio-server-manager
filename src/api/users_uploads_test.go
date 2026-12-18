@@ -164,3 +164,11 @@ func TestUploadSizeLimit(t *testing.T) {
 	s.router.ServeHTTP(rec, req)
 	assert.Equal(t, http.StatusRequestEntityTooLarge, rec.Code, rec.Body.String())
 }
+
+func TestUploadSizeDefault(t *testing.T) {
+	s := newSecEnv(t) // no FSM_MAX_UPLOAD configured
+	require.EqualValues(t, 1024<<20, bootstrap.GetConfig().MaxUploadSize)
+	// well above the old 20 MB default
+	rec := s.upload(t, "/api/mods/upload", "mod_file", "mod-settings.dat", bytes.Repeat([]byte("a"), 25<<20))
+	assert.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+}

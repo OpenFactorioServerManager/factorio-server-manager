@@ -27,7 +27,7 @@ type Flags struct {
 	FactorioIP         string `long:"game-bind-address" description:"Specify IP for Factorio game server to listen on. Default 0.0.0.0" env:"FSM_FACTORIO_IP"`
 	FactorioPort       string `long:"port" description:"Specify a port for the server. Default 80" env:"FSM_PORT"`
 	FactorioConfigFile string `long:"config" description:"Specify location of Factorio config.ini file. Default config/config.ini" env:"FSM_FACTORIO_CONFIG_FILE"`
-	FactorioMaxUpload  int64  `long:"max-upload" description:"Maximum filesize for uploaded files in MB. Default 20" env:"FSM_MAX_UPLOAD"`
+	FactorioMaxUpload  int64  `long:"max-upload" description:"Maximum filesize for uploaded files in MB. Default 1024" env:"FSM_MAX_UPLOAD"`
 	FactorioBinary     string `long:"bin" description:"Location of Factorio Server binary file. Default bin/x64/factorio" env:"FSM_BINARY"`
 	FactorioRconPort   int    `long:"rcon-port" description:"Specify port for rcon admin console. Default random port" env:"FSM_RCON_PORT"`
 	GlibcCustom        string `long:"glibc-custom" description:"If custom glibc is required set this to true and add glibc-loc and glibc-lib-loc parameters. Default false" env:"FSM_GLIBC_CUSTOM"`
@@ -136,7 +136,7 @@ func defaultFlags() Flags {
 		FactorioIP:         "0.0.0.0",
 		FactorioPort:       "80",
 		FactorioConfigFile: "config/config.ini",
-		FactorioMaxUpload:  20,
+		FactorioMaxUpload:  1024,
 		FactorioBinary:     "bin/x64/factorio",
 		GlibcCustom:        "false",
 		GlibcLocation:      "/opt/glibc-2.18/lib/ld-2.18.so",

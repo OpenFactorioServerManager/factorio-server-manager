@@ -10,7 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - removed CGO as dependency
 - User management (list/add/remove users) now requires the `admin` role; other users can still change their own password. New users can be created as `admin` or `user`. If an existing database has no admin at all, the oldest user is promoted to admin on startup.
 - The last admin and your own user can no longer be removed; user list responses no longer contain password hashes
-- `max-upload` / `FSM_MAX_UPLOAD` (MB, default 20) is now enforced on all upload endpoints (saves, mods, mod packs, mod-settings.dat, mod-list.json); larger uploads get a `413` with a clear message. Previously the value was converted wrongly and never enforced.
+- `max-upload` / `FSM_MAX_UPLOAD` (MB, default 1024) is now enforced on all upload endpoints (saves, mods, mod packs, mod-settings.dat, mod-list.json); larger uploads get a `413` with a clear message. Previously the value was converted wrongly and never enforced.
 
 ### Fixed
 - Selecting a file in the mod and save upload forms was not passed to the form, so uploads from the UI sent no file
