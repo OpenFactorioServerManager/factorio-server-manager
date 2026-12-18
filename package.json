@@ -1,6 +1,6 @@
 {
   "name": "factorio-mod-manager",
-  "version": "0.2.0",
+  "version": "0.11.0",
   "description": "Factorio Server Manager UI",
   "main": "ui/index.js",
   "scripts": {
@@ -11,9 +11,10 @@
     "build": "npm run production",
     "prod": "npm run production",
     "production": "cross-env NODE_ENV=production webpack --config=webpack.config.js --mode=production --progress",
-    "test": "npm run test:i18n && npm run test:docs",
+    "test": "npm run test:i18n && npm run test:docs && npm run test:version",
     "test:i18n": "node scripts/check-i18n.js",
-    "test:docs": "node scripts/check-docs.js"
+    "test:docs": "node scripts/check-docs.js",
+    "test:version": "node scripts/check-version.js"
   },
   "repository": {
     "type": "git",

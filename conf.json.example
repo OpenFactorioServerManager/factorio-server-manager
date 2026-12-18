@@ -12,6 +12,6 @@
 	"factorio_port_lock": false,
 	"auto_restart": false,
 	"rcon_port": 0,
-	"max_upload_size": 2000000,
+	"max_upload_size": 1073741824,
 	"secure": false
 }
