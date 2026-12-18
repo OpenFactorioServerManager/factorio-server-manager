@@ -255,6 +255,37 @@ func (mods *Mods) UpdateMod(modName string, url string, filename string) error {
 	return nil
 }
 
+// ModUpdateRequest describes one mod to update.
+type ModUpdateRequest struct {
+	Name        string `json:"modName"`
+	DownloadUrl string `json:"downloadUrl"`
+	Filename    string `json:"fileName"`
+}
+
+// ModUpdateResult is the outcome of one update in UpdateMods.
+type ModUpdateResult struct {
+	Name    string `json:"modName"`
+	Success bool   `json:"success"`
+	Error   string `json:"error,omitempty"`
+}
+
+// UpdateMods updates the given mods one after another. A failing mod does not stop
+// the others; every mod gets its own result. mod-list.json is updated after each
+// step, so it is consistent even if a later update fails.
+func (mods *Mods) UpdateMods(requests []ModUpdateRequest) []ModUpdateResult {
+	results := make([]ModUpdateResult, 0, len(requests))
+	for _, req := range requests {
+		result := ModUpdateResult{Name: req.Name}
+		if err := mods.UpdateMod(req.Name, req.DownloadUrl, req.Filename); err != nil {
+			result.Error = err.Error()
+		} else {
+			result.Success = true
+		}
+		results = append(results, result)
+	}
+	return results
+}
+
 // limitedReader returns an error, instead of a silent EOF, when more than N bytes are read.
 type limitedReader struct {
 	R io.Reader

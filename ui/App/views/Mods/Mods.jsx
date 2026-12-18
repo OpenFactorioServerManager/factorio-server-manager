@@ -47,14 +47,19 @@ const Mods = ({serverStatus}) => {
     const updateAllMods = () => {
         setIsUpdatingAllMods(true);
 
-        let promises = [];
-        for (const updatableMod of updatableMods) {
-            promises.push(modsResource.update(updatableMod))
-        }
-
-        Promise.all(promises)
-            .then(fetchInstalledMods)
-            .finally(() => setIsUpdatingAllMods(false));
+        // the server updates them one after another, so mod-list.json stays consistent
+        modsResource.updateAll(updatableMods)
+            .then(results => {
+                const failed = results.filter(result => !result.success);
+                if (failed.length > 0) {
+                    window.flash(`Failed to update: ${failed.map(f => `${f.modName} (${f.error})`).join(", ")}`, "red");
+                }
+            })
+            .catch(() => window.flash("Updating the mods failed", "red"))
+            .finally(() => {
+                fetchInstalledMods();
+                setIsUpdatingAllMods(false);
+            });
     }
 
     useEffect(() => {
@@ -144,11 +149,14 @@ const Mods = ({serverStatus}) => {
                 actions={
                     <>
                         {
+                            // `a && b` would only render b, so wrap both buttons
                             !disabled &&
-                            <Button size="sm" className="mr-2" type="danger" isLoading={isDeletingAllMods}
-                                    onClick={deleteAllMods}>Delete all Mods</Button> &&
-                            <Button size="sm" className="mr-2" isLoading={isUpdatingAllMods}
-                                    onClick={updateAllMods}>Update all Mods</Button>
+                            <>
+                                <Button size="sm" className="mr-2" type="danger" isLoading={isDeletingAllMods}
+                                        onClick={deleteAllMods}>Delete all Mods</Button>
+                                <Button size="sm" className="mr-2" isLoading={isUpdatingAllMods}
+                                        onClick={updateAllMods}>Update all Mods</Button>
+                            </>
                         }
                         <a className="bg-gray-light py-1 px-2 hover:glow-orange hover:bg-orange inline-block accentuated text-black font-bold"
                            href={modsResource.downloadAllURL}>Download all Mods</a>

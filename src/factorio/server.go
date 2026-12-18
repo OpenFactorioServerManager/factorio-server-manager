@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/ioutil"
 	"log"
@@ -78,9 +79,25 @@ func SetFactorioServer(server Server) {
 	instantiated = server
 }
 
+var initErr error
+
+// InitError returns why NewFactorioServer failed, nil if the server was set up.
+func InitError() error {
+	return initErr
+}
+
+// NewFactorioServer sets up the global server. On failure a usable, but not
+// startable, placeholder server is registered so the web UI can still be served
+// and handlers do not dereference nil settings; InitError() tells why.
 func NewFactorioServer() (err error) {
 	server := Server{}
 	server.Settings = make(map[string]interface{})
+	defer func() {
+		initErr = err
+		if err != nil {
+			SetFactorioServer(Server{Settings: make(map[string]interface{})})
+		}
+	}()
 	config := bootstrap.GetConfig()
 	if err = os.MkdirAll(config.FactorioConfigDir, 0755); err != nil {
 		log.Printf("failed to create config directory: %v", err)
@@ -160,6 +177,11 @@ func NewFactorioServer() (err error) {
 
 	reg := regexp.MustCompile("Version.*?((\\d+\\.)?(\\d+\\.)?(\\*|\\d+)+)")
 	found := reg.FindStringSubmatch(string(out))
+	if len(found) < 2 {
+		err = fmt.Errorf("unexpected output of %s --version: %q", config.FactorioBinary, strings.TrimSpace(string(out)))
+		log.Printf("could not determine factorio version: %v", err)
+		return
+	}
 	err = server.Version.UnmarshalText([]byte(found[1]))
 	if err != nil {
 		log.Printf("could not parse version: %v", err)
@@ -223,6 +245,9 @@ func GetFactorioServer() (f *Server) {
 
 func (server *Server) Run() error {
 	var err error
+	if initErr != nil {
+		return fmt.Errorf("factorio server is not usable, initialization failed: %w", initErr)
+	}
 	config := bootstrap.GetConfig()
 	data, err := json.MarshalIndent(server.Settings, "", "  ")
 	if err != nil {

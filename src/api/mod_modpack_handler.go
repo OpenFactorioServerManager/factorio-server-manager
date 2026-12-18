@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/OpenFactorioServerManager/factorio-server-manager/bootstrap"
 	"github.com/OpenFactorioServerManager/factorio-server-manager/factorio"
@@ -155,6 +156,16 @@ func ModPackDownloadHandler(w http.ResponseWriter, r *http.Request) {
 
 	//iterate over folder and create everything in the zip
 	err = filepath.Walk(filepath.Join(config.FactorioModPackDir, modPackName), func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		if strings.HasPrefix(info.Name(), ".modpack-load-") || strings.HasPrefix(info.Name(), ".mod-list-") {
+			// internal staging/temp files
+			if info.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
 		if info.IsDir() == false {
 			writer, err := zipWriter.Create(info.Name())
 			if err != nil {

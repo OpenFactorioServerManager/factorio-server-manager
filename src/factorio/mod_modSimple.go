@@ -6,7 +6,17 @@ import (
 	"io/ioutil"
 	"log"
 	"os"
+	"path/filepath"
+	"sync"
 )
+
+// modListMu serializes read-modify-write cycles on mod-list.json. Every request
+// builds its own ModSimpleList, so without it concurrent installs/updates overwrite
+// each other's entries.
+var modListMu sync.Mutex
+
+// renameFile is os.Rename; a variable so tests can simulate a failing rename.
+var renameFile = os.Rename
 
 type ModSimple struct {
 	Name    string `json:"name"`
@@ -25,7 +35,9 @@ func newModSimpleList(destination string) (ModSimpleList, error) {
 		Destination: destination,
 	}
 
+	modListMu.Lock()
 	err = modSimpleList.listInstalledMods()
+	modListMu.Unlock()
 	if err != nil {
 		log.Printf("ModSimpleList ... error list installed mods: %s", err)
 		return modSimpleList, err
@@ -34,6 +46,7 @@ func newModSimpleList(destination string) (ModSimpleList, error) {
 	return modSimpleList, nil
 }
 
+// listInstalledMods must be called with modListMu held.
 func (modSimpleList *ModSimpleList) listInstalledMods() error {
 	var err error
 
@@ -75,8 +88,31 @@ func (modSimpleList *ModSimpleList) saveModInfoJson() error {
 	//build json of current state
 	newJson, _ := json.MarshalIndent(modSimpleList, "", "    ")
 
-	err = ioutil.WriteFile(modSimpleList.Destination+"/mod-list.json", newJson, 0664)
+	// write to a temp file and rename, so a crash never leaves a truncated mod-list.json
+	target := filepath.Join(modSimpleList.Destination, "mod-list.json")
+	tmp, err := ioutil.TempFile(modSimpleList.Destination, ".mod-list-*.tmp")
 	if err != nil {
+		log.Printf("error when writing new mod-list: %s", err)
+		return err
+	}
+	tmpName := tmp.Name()
+	_, err = tmp.Write(newJson)
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Chmod(tmpName, 0664)
+	}
+	if err == nil {
+		err = renameFile(tmpName, target)
+		if err != nil {
+			// e.g. mod-list.json is a bind-mounted file or symlink: write it in place
+			err = ioutil.WriteFile(target, newJson, 0664)
+		}
+	}
+	os.Remove(tmpName) // no-op after a successful rename
+	if err != nil {
+		os.Remove(tmpName)
 		log.Printf("error when writing new mod-list: %s", err)
 		return err
 	}
@@ -84,8 +120,25 @@ func (modSimpleList *ModSimpleList) saveModInfoJson() error {
 	return nil
 }
 
+// refresh re-reads mod-list.json so the change below is applied to what is on disk
+// right now and not to a stale copy. Must be called with modListMu held.
+func (modSimpleList *ModSimpleList) refresh() error {
+	if _, err := os.Stat(filepath.Join(modSimpleList.Destination, "mod-list.json")); err != nil {
+		// missing file: keep the in-memory list
+		return nil
+	}
+	modSimpleList.Mods = nil
+	return modSimpleList.listInstalledMods()
+}
+
 func (modSimpleList *ModSimpleList) deleteMod(modName string) error {
 	var err error
+
+	modListMu.Lock()
+	defer modListMu.Unlock()
+	if err = modSimpleList.refresh(); err != nil {
+		return err
+	}
 
 	for index, mod := range modSimpleList.Mods {
 		if mod.Name == modName {
@@ -121,6 +174,18 @@ func (modSimpleList *ModSimpleList) CheckModExists(modName string) bool {
 func (modSimpleList *ModSimpleList) createMod(modName string) error {
 	var err error
 
+	modListMu.Lock()
+	defer modListMu.Unlock()
+	if err = modSimpleList.refresh(); err != nil {
+		return err
+	}
+	for i := range modSimpleList.Mods {
+		if modSimpleList.Mods[i].Name == modName {
+			// added by a concurrent request; keep the user's enabled state
+			return nil
+		}
+	}
+
 	newModSimple := ModSimple{
 		Name:    modName,
 		Enabled: true,
@@ -142,6 +207,12 @@ func (modSimpleList *ModSimpleList) createMod(modName string) error {
 func (modSimpleList *ModSimpleList) ToggleMod(modName string) (error, bool) {
 	var err error
 	var newEnabled bool
+
+	modListMu.Lock()
+	defer modListMu.Unlock()
+	if err = modSimpleList.refresh(); err != nil {
+		return err, newEnabled
+	}
 
 	var found bool
 	for index, mod := range modSimpleList.Mods {

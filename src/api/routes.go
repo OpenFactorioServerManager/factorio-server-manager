@@ -338,6 +338,12 @@ var apiRoutes = Routes{
 		ModUpdateHandler,
 		true,
 	}, {
+		"UpdateAllMods",
+		"POST",
+		"/mods/update/all",
+		ModUpdateAllHandler,
+		true,
+	}, {
 		"UploadMod",
 		"POST",
 		"/mods/upload",
