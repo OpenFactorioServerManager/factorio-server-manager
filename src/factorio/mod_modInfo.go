@@ -53,6 +53,17 @@ func (modInfoList *ModInfoList) listInstalledMods() error {
 	modInfoList.Mods = nil
 
 	err = filepath.Walk(modInfoList.Destination, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			// an unreadable entry must not break the listing of every other mod
+			log.Printf("skipping %s while listing mods: %s", path, err)
+			if info != nil && info.IsDir() && path != modInfoList.Destination {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if strings.HasPrefix(info.Name(), ".modpack-load-") && info.IsDir() {
+			return filepath.SkipDir // staging dir of LoadModPack
+		}
 		if !info.IsDir() && filepath.Ext(path) == ".zip" {
 
 			err = FileLock.RLock(path)
@@ -224,16 +235,18 @@ func (modInfoList *ModInfoList) createMod(modName string, fileName string, modFi
 	_, err = io.Copy(newFile, modFile)
 	if err != nil {
 		log.Printf("error on copying file to disk: %s", err)
+		FileLock.Unlock(filePath)
+		// do not leave a truncated zip behind
+		os.Remove(filePath)
 		return err
 	}
 
 	err = newFile.Close()
+	FileLock.Unlock(filePath)
 	if err != nil {
 		log.Printf("error on closing new created zip-file: %s", err)
 		return err
 	}
-
-	FileLock.Unlock(filePath)
 
 	//reload the list
 	err = modInfoList.listInstalledMods()

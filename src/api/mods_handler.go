@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/OpenFactorioServerManager/factorio-server-manager/bootstrap"
 	"github.com/OpenFactorioServerManager/factorio-server-manager/factorio"
@@ -212,6 +213,31 @@ func ModUpdateHandler(w http.ResponseWriter, r *http.Request) {
 	return
 }
 
+// ModUpdateAllHandler updates several mods sequentially and answers with one result per mod.
+func ModUpdateAllHandler(w http.ResponseWriter, r *http.Request) {
+	var err error
+	var resp interface{}
+
+	defer func() {
+		WriteResponse(w, resp)
+	}()
+
+	w.Header().Set("Content-Type", "application/json;charset=UTF-8")
+
+	var requests []factorio.ModUpdateRequest
+	resp, err = ReadFromRequestBody(w, r, &requests)
+	if err != nil {
+		return
+	}
+
+	mods, resp, err := CreateNewMods(w)
+	if err != nil {
+		return
+	}
+
+	resp = mods.UpdateMods(requests)
+}
+
 func ModUploadHandler(w http.ResponseWriter, r *http.Request) {
 	var err error
 	var resp interface{}
@@ -288,6 +314,16 @@ func ModDownloadHandler(w http.ResponseWriter, r *http.Request) {
 	config := bootstrap.GetConfig()
 	//iterate over folder and create everything in the zip
 	err = filepath.Walk(config.FactorioModsDir, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		if strings.HasPrefix(info.Name(), ".modpack-load-") || strings.HasPrefix(info.Name(), ".mod-list-") {
+			// internal staging/temp files
+			if info.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
 		if info.IsDir() == false {
 			//Lock the file, that we are want to read
 			err := factorio.FileLock.RLock(path)

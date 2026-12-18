@@ -17,6 +17,10 @@ const mods = {
         const response = await client.post('/api/mods/update', {modName, downloadUrl, fileName})
         return response.data;
     },
+    updateAll: async mods => {
+        const response = await client.post('/api/mods/update/all', mods.map(({modName, downloadUrl, fileName}) => ({modName, downloadUrl, fileName})))
+        return response.data;
+    },
     upload: async file => {
         let formData = new FormData();
         formData.append("mod_file", file);
