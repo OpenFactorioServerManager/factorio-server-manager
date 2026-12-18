@@ -425,3 +425,64 @@ func LoadModsFromSaveHandler(w http.ResponseWriter, r *http.Request) {
 
 	resp = header
 }
+
+// dlcState is the vanilla / Space Age setting stored in mod-list.json.
+type dlcState struct {
+	// Supported is false when the installed Factorio has no DLC (before 2.0)
+	Supported bool `json:"supported"`
+	SpaceAge  bool `json:"space_age"`
+}
+
+func currentDLCState(mods *factorio.Mods) dlcState {
+	return dlcState{
+		Supported: factorio.DLCSupported(),
+		SpaceAge:  mods.ModSimpleList.SpaceAgeEnabled(),
+	}
+}
+
+// ModDLCGetHandler returns whether Space Age (true) or vanilla (false) is active.
+func ModDLCGetHandler(w http.ResponseWriter, r *http.Request) {
+	var resp interface{}
+	defer func() { WriteResponse(w, resp) }()
+	w.Header().Set("Content-Type", "application/json;charset=UTF-8")
+
+	mods, resp, err := CreateNewMods(w)
+	if err != nil {
+		return
+	}
+	resp = currentDLCState(&mods)
+}
+
+// ModDLCSetHandler switches between vanilla and Space Age.
+func ModDLCSetHandler(w http.ResponseWriter, r *http.Request) {
+	var resp interface{}
+	defer func() { WriteResponse(w, resp) }()
+	w.Header().Set("Content-Type", "application/json;charset=UTF-8")
+
+	var data struct {
+		SpaceAge bool `json:"space_age"`
+	}
+	resp, err := ReadFromRequestBody(w, r, &data)
+	if err != nil {
+		return
+	}
+
+	mods, resp, err := CreateNewMods(w)
+	if err != nil {
+		return
+	}
+
+	if !factorio.DLCSupported() {
+		resp = "the installed Factorio version has no Space Age DLC"
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+
+	if err = mods.ModSimpleList.SetSpaceAge(data.SpaceAge); err != nil {
+		resp = fmt.Sprintf("Error saving mod-list.json: %s", err)
+		log.Println(resp)
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	resp = currentDLCState(&mods)
+}

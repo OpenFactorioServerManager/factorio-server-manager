@@ -308,6 +308,19 @@ var apiRoutes = Routes{
 	},
 	// Mods Stuff
 	{
+		"GetDLC",
+		"GET",
+		"/mods/dlc",
+		ModDLCGetHandler,
+		false,
+	}, {
+		"SetDLC",
+		"POST",
+		"/mods/dlc",
+		ModDLCSetHandler,
+		true,
+	},
+	{
 		"ListInstalledMods",
 		"GET",
 		"/mods/list",

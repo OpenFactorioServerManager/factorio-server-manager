@@ -3,9 +3,12 @@ package factorio
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"io/ioutil"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 )
 
@@ -35,7 +38,7 @@ func ModPortalList() (interface{}, error, int) {
 		return "error", err, http.StatusInternalServerError
 	}
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := portalHTTPClient.Do(req)
 	if err != nil {
 		return "error", err, http.StatusInternalServerError
 	}
@@ -72,7 +75,7 @@ func ModPortalModDetails(modId string) (ModPortalStruct, error, int) {
 		return mod, err, http.StatusInternalServerError
 	}
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := portalHTTPClient.Do(req)
 	if err != nil {
 		return mod, err, http.StatusInternalServerError
 	}
@@ -83,13 +86,13 @@ func ModPortalModDetails(modId string) (ModPortalStruct, error, int) {
 		return mod, err, http.StatusInternalServerError
 	}
 
+	if resp.StatusCode != http.StatusOK {
+		return ModPortalStruct{}, errors.New(string(text)), resp.StatusCode
+	}
+
 	err = json.Unmarshal(text, &mod)
 	if err != nil {
 		return mod, err, http.StatusInternalServerError
-	}
-
-	if resp.StatusCode != http.StatusOK {
-		return ModPortalStruct{}, errors.New(string(text)), resp.StatusCode
 	}
 
 	server := GetFactorioServer()
@@ -107,39 +110,97 @@ func ModPortalModDetails(modId string) (ModPortalStruct, error, int) {
 	return mod, nil, resp.StatusCode
 }
 
-//Log the user into factorio, so mods can be downloaded
-func FactorioLogin(username string, password string) (error, int) {
-	var err error
+// factorioAuthURL is the web authentication API, see
+// https://wiki.factorio.com/Web_authentication_API. Overridable in tests only.
+var factorioAuthURL = "https://auth.factorio.com/api-login"
 
-	resp, err := http.PostForm("https://auth.factorio.com/api-login",
-		url.Values{"require_game_ownership": {"true"}, "username": {username}, "password": {password}})
+// portalHTTPClient is used for all requests to the factorio web services; unlike
+// http.DefaultClient it does not hang forever on an unreachable network.
+var portalHTTPClient = &http.Client{Timeout: 2 * time.Minute}
 
-	if err != nil {
-		return err, http.StatusInternalServerError
+// LoginError is a failed login, with the error code and message of auth.factorio.com.
+type LoginError struct {
+	Code    string `json:"error"`
+	Message string `json:"message"`
+}
+
+func (e *LoginError) Error() string {
+	if e.Message != "" {
+		return e.Message
+	}
+	return e.Code
+}
+
+// Error codes of the authentication API the UI reacts to.
+const (
+	LoginEmailAuthRequired = "email-authentication-required"
+	LoginFailed            = "login-failed"
+)
+
+// FactorioLogin logs the user into factorio, so mods can be downloaded.
+// emailCode is the code mailed to the user when a previous login returned
+// LoginEmailAuthRequired; leave empty otherwise.
+// A *LoginError is returned when the service rejected the login.
+func FactorioLogin(username string, password string, emailCode string) (error, int) {
+	form := url.Values{
+		"require_game_ownership": {"true"},
+		"api_version":            {"6"},
+		"username":               {username},
+		"password":               {password},
+	}
+	if emailCode != "" {
+		form.Set("email_authentication_code", emailCode)
 	}
 
+	resp, err := portalHTTPClient.PostForm(factorioAuthURL, form)
+	if err != nil {
+		return fmt.Errorf("could not reach auth.factorio.com: %w", err), http.StatusBadGateway
+	}
 	defer resp.Body.Close()
 
-	bodyBytes, err := ioutil.ReadAll(resp.Body)
+	bodyBytes, err := ioutil.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
 		return err, http.StatusInternalServerError
 	}
 
-	bodyString := string(bodyBytes)
-
-	if resp.StatusCode != http.StatusOK {
-		return errors.New(bodyString), resp.StatusCode
+	var parsed struct {
+		Token    string `json:"token"`
+		Username string `json:"username"`
+		Error    string `json:"error"`
+		Message  string `json:"message"`
+	}
+	jsonErr := json.Unmarshal(bodyBytes, &parsed)
+	if jsonErr != nil {
+		// api_version < 2 style success response: ["token"]
+		var legacy []string
+		if json.Unmarshal(bodyBytes, &legacy) == nil && len(legacy) > 0 && resp.StatusCode == http.StatusOK {
+			parsed.Token = legacy[0]
+			jsonErr = nil
+		}
 	}
 
-	var successResponse []string
-	err = json.Unmarshal(bodyBytes, &successResponse)
-	if err != nil {
-		return err, http.StatusInternalServerError
+	if parsed.Error != "" {
+		status := http.StatusUnauthorized
+		if parsed.Error == LoginEmailAuthRequired {
+			status = http.StatusForbidden
+		}
+		return &LoginError{Code: parsed.Error, Message: parsed.Message}, status
 	}
 
+	if resp.StatusCode != http.StatusOK || jsonErr != nil || parsed.Token == "" {
+		msg := strings.TrimSpace(string(bodyBytes))
+		if len(msg) > 300 {
+			msg = msg[:300]
+		}
+		return fmt.Errorf("unexpected answer from auth.factorio.com (HTTP %d): %s", resp.StatusCode, msg), http.StatusBadGateway
+	}
+
+	if parsed.Username != "" {
+		username = parsed.Username
+	}
 	credentials := Credentials{
 		Username: username,
-		Userkey:  successResponse[0],
+		Userkey:  parsed.Token,
 	}
 
 	err = credentials.Save()
