@@ -72,7 +72,7 @@ const Layout = ({handleLogout, serverStatus, isAdmin, authMode = "local"}) => {
                     <div className="py-4 px-2 accentuated">
                         <h1 className="text-dirty-white text-lg mb-2 mx-4">{t("server_management")}</h1>
                         <div className="text-white text-center rounded-sm bg-black shadow-inner mx-4 p-1">
-                            <Link to="/">{t("controls.title")}</Link>
+                            <Link to="/">{t("controls.menu")}</Link>
                             <Link to="/saves">{t("saves.title")}</Link>
                             <Link to="/mods">{t("mods.title")}</Link>
                             <Link to="/server-settings">{t("server_settings.title")}</Link>

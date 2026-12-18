@@ -99,6 +99,7 @@
     },
     "controls": {
         "title": "Server Status",
+        "menu": "Controls",
         "status": "Status",
         "unknown": "Unknown",
         "running": "Running",
