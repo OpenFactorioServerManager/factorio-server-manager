@@ -25,7 +25,6 @@ func SetupModPacks(t *testing.T, empty bool, emptyMods bool) {
 		t.Skip("needs mod portal credentials")
 	}
 
-	restoreTestConfig()
 	config := bootstrap.GetConfig()
 
 	// check if dev directory exists and create it

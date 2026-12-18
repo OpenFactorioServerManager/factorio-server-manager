@@ -58,7 +58,7 @@ func fakePortal(t *testing.T) {
 	}))
 	u, err := url.Parse(srv.URL)
 	require.NoError(t, err)
-	restore := factorio.SetPortalForTest(u.Host)
+	restore := factorio.UseModPortalForTesting(u.Host)
 	t.Cleanup(func() { restore(); srv.Close() })
 }
 
@@ -66,7 +66,6 @@ func fakePortal(t *testing.T) {
 // whatever was there before (CI logs in to the real portal for other tests).
 func isolateCredentials(t *testing.T) {
 	t.Helper()
-	restoreTestConfig()
 	file := bootstrap.GetConfig().FactorioCredentialsFile
 	old, readErr := os.ReadFile(file)
 	os.Remove(file)
@@ -232,12 +231,11 @@ func TestDLCUnknownOrOldVersionWritesNothing(t *testing.T) {
 func fakeAuth(t *testing.T, h http.HandlerFunc) {
 	t.Helper()
 	srv := httptest.NewServer(h)
-	restore := factorio.SetAuthURLForTest(srv.URL)
+	restore := factorio.UseFactorioAuthForTesting(srv.URL)
 	t.Cleanup(func() { restore(); srv.Close() })
 }
 
 func TestModPortalLoginHandler(t *testing.T) {
-	restoreTestConfig()
 	isolateCredentials(t)
 	login := func(body string) *httptest.ResponseRecorder {
 		return postJSON(t, "/api/mods/portal/login", body, ModPortalLoginHandler)
@@ -306,7 +304,7 @@ func TestModPortalLoginHandler(t *testing.T) {
 	})
 
 	t.Run("unreachable service", func(t *testing.T) {
-		restore := factorio.SetAuthURLForTest("http://127.0.0.1:1/api-login")
+		restore := factorio.UseFactorioAuthForTesting("http://127.0.0.1:1/api-login")
 		defer restore()
 		rec := login(`{"username":"me","password":"pw"}`)
 		assert.Equal(t, http.StatusBadGateway, rec.Code)

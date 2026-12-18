@@ -21,11 +21,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// restoreTestConfig puts the global config back to the one TestMain set up. Other
-// tests (testenv.New) replace it with a temp dir that is removed afterwards, which
-// made the tests that rely on the shared dirs fail on a second run (-count=2).
-var restoreTestConfig = func() {}
-
 func TestMain(m *testing.M) {
 	var err error
 
@@ -36,15 +31,12 @@ func TestMain(m *testing.M) {
 
 	// basic setup stuff
 	if os.Getenv("FSM_CONF") != "" {
-		restoreTestConfig = func() {
-			bootstrap.NewConfig([]string{
-				"--dir", os.Getenv("FSM_DIR"),
-				"--conf", os.Getenv("FSM_CONF"),
-				"--mod-pack-dir", os.Getenv("FSM_MODPACK_DIR"),
-				"--mod-dir", os.Getenv("mod_dir"),
-			})
-		}
-		restoreTestConfig()
+		bootstrap.NewConfig([]string{
+			"--dir", os.Getenv("FSM_DIR"),
+			"--conf", os.Getenv("FSM_CONF"),
+			"--mod-pack-dir", os.Getenv("FSM_MODPACK_DIR"),
+			"--mod-dir", os.Getenv("mod_dir"),
+		})
 	} else {
 		// no configured environment: run in an isolated temp dir
 		tmp, err := os.MkdirTemp("", "fsm-api-test")
@@ -52,12 +44,9 @@ func TestMain(m *testing.M) {
 			log.Fatal(err)
 		}
 		tmpDirToClean = tmp
-		restoreTestConfig = func() {
-			if _, err := testenv.Setup(tmp); err != nil {
-				log.Fatal(err)
-			}
+		if _, err := testenv.Setup(tmp); err != nil {
+			log.Fatal(err)
 		}
-		restoreTestConfig()
 	}
 
 	factorio.SetFactorioServer(factorio.Server{
@@ -118,7 +107,6 @@ func SetupMods(t *testing.T, empty bool) {
 		t.Skip("needs mod portal credentials")
 	}
 
-	restoreTestConfig()
 	config := bootstrap.GetConfig()
 
 	// check if dev directory exists and create it

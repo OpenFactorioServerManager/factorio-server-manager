@@ -35,12 +35,12 @@ func IsBuiltinMod(name string) bool {
 	return false
 }
 
-// DLCSupported is true unless the installed base version is known to be
-// older than 2.0.
+// DLCSupported is true when the installed base version is known to be 2.0 or newer.
 func DLCSupported() bool {
 	var v Version
 	if err := v.UnmarshalText([]byte(GetFactorioServer().BaseModVersion)); err != nil || v == NilVersion {
-		return true
+		// version not known (yet): do not write DLC entries, NewMods adds them later
+		return false
 	}
 	return !v.Less(Version{2, 0, 0, 0})
 }

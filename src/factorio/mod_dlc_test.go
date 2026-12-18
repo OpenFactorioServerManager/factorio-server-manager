@@ -5,11 +5,13 @@ import (
 	"crypto/tls"
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/OpenFactorioServerManager/factorio-server-manager/internal/testenv"
@@ -481,5 +483,54 @@ func TestSaveHeaderTruncatedAndEmpty(t *testing.T) {
 	var h SaveHeader
 	if err := h.ReadFrom(bytes.NewReader(buildHeader(Version{2, 0, 55, 12345}, nil))); err != nil || len(h.Mods) != 0 {
 		t.Errorf("%v %+v", err, h)
+	}
+}
+
+// The DLC switch uses the same locked read-modify-write path as the other mod-list
+// changes, so concurrent installs and switches do not overwrite each other.
+func TestSetSpaceAgeConcurrentWithInstalls(t *testing.T) {
+	env := testenv.New(t)
+	setBaseVersion(t, "2.0.55")
+	if _, err := NewMods(env.ModsDir); err != nil {
+		t.Fatal(err)
+	}
+
+	const n = 20
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(2)
+		go func(i int) {
+			defer wg.Done()
+			list, err := newModSimpleList(env.ModsDir)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			if err := list.createMod(fmt.Sprintf("mod%d", i)); err != nil {
+				t.Error(err)
+			}
+		}(i)
+		go func() {
+			defer wg.Done()
+			list, err := newModSimpleList(env.ModsDir)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			if err := list.SetSpaceAge(false); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+
+	got := readModList(t, env.ModsDir)
+	for i := 0; i < n; i++ {
+		if _, ok := got[fmt.Sprintf("mod%d", i)]; !ok {
+			t.Errorf("mod%d lost: %v", i, got)
+		}
+	}
+	if got["space-age"] || got["quality"] || got["elevated-rails"] || !got["base"] {
+		t.Errorf("DLC state: %v", got)
 	}
 }
