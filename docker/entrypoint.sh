@@ -31,5 +31,7 @@ fi
 
 install_game
 
-cd /opt/fsm && ./factorio-server-manager --conf /opt/fsm-data/conf.json --dir /opt/factorio --port 80
+# --conf and --dir are fixed here (extra args after the image name can override them).
+# Other settings can be given via FSM_* env vars or extra args (docker run IMAGE --autostart true).
+cd /opt/fsm && exec ./factorio-server-manager --conf /opt/fsm-data/conf.json --dir /opt/factorio "$@"
 

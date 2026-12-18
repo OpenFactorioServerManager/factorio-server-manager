@@ -9,70 +9,157 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/gorilla/securecookie"
 	"github.com/jessevdk/go-flags"
 )
 
+// Flags holds the values given via CLI flags or FSM_* environment variables.
+// There are deliberately no `default` tags: an empty value means "not set by
+// the user", which lets conf.json values survive. The defaults are applied in
+// defaultFlags(). Precedence: defaults < conf.json < env < CLI flags.
 type Flags struct {
-	ConfFile           string `long:"conf" default:"./conf.json" description:"Specify location of Factorio Server Manager config file." env:"FSM_CONF"`
-	FactorioDir        string `long:"dir" default:"./" description:"Specify location of Factorio directory." env:"FSM_DIR"`
-	ServerIP           string `long:"host" default:"0.0.0.0" description:"Specify IP for webserver to listen on." env:"FSM_SERVER_IP"`
-	FactorioIP         string `long:"game-bind-address" default:"0.0.0.0" description:"Specify IP for Factorio game server to listen on." env:"FSM_FACTORIO_IP"`
-	FactorioPort       string `long:"port" default:"80" description:"Specify a port for the server." env:"FSM_PORT"`
-	FactorioConfigFile string `long:"config" default:"config/config.ini" description:"Specify location of Factorio config.ini file." env:"FSM_FACTORIO_CONFIG_FILE"`
-	FactorioMaxUpload  int64  `long:"max-upload" default:"20" description:"Maximum filesize for uploaded files in MB." env:"FSM_MAX_UPLOAD"`
-	FactorioBinary     string `long:"bin" default:"bin/x64/factorio" description:"Location of Factorio Server binary file." env:"FSM_BINARY"`
-	FactorioRconPort   int    `long:"rcon-port" default:"0" description:"Specify port for rcon admin console." env:"FSM_RCON_PORT"`
-	GlibcCustom        string `long:"glibc-custom" default:"false" description:"By default false, if custom glibc is required set this to true and add glibc-loc and glibc-lib-loc parameters." env:"FSM_GLIBC_CUSTOM"`
-	GlibcLocation      string `long:"glibc-loc" default:"/opt/glibc-2.18/lib/ld-2.18.so" description:"Location glibc ld.so file if needed (ex. /opt/glibc-2.18/lib/ld-2.18.so)." env:"FSM_GLIBC_LOCATION"`
-	GlibcLibLoc        string `long:"glibc-lib-loc" default:"/opt/glibc-2.18/lib" description:"Location of glibc lib folder (ex. /opt/glibc-2.18/lib)." env:"FSM_GLIBC_LIB"`
-	Autostart          string `long:"autostart" default:"false" description:"Autostart factorio server on bootup of FSM, default false [true/false]." env:"FSM_AUTOSTART"`
-	ModPackDir         string `long:"mod-pack-dir" default:"./mod_packs" description:"Directory to store mod packs." env:"FSM_MODPACK_DIR"`
+	ConfFile           string `long:"conf" description:"Specify location of Factorio Server Manager config file. Default ./conf.json" env:"FSM_CONF"`
+	FactorioDir        string `long:"dir" description:"Specify location of Factorio directory. Default ./" env:"FSM_DIR"`
+	ServerIP           string `long:"host" description:"Specify IP for webserver to listen on. Default 0.0.0.0" env:"FSM_SERVER_IP"`
+	FactorioIP         string `long:"game-bind-address" description:"Specify IP for Factorio game server to listen on. Default 0.0.0.0" env:"FSM_FACTORIO_IP"`
+	FactorioPort       string `long:"port" description:"Specify a port for the server. Default 80" env:"FSM_PORT"`
+	FactorioConfigFile string `long:"config" description:"Specify location of Factorio config.ini file. Default config/config.ini" env:"FSM_FACTORIO_CONFIG_FILE"`
+	FactorioMaxUpload  int64  `long:"max-upload" description:"Maximum filesize for uploaded files in MB. Default 20" env:"FSM_MAX_UPLOAD"`
+	FactorioBinary     string `long:"bin" description:"Location of Factorio Server binary file. Default bin/x64/factorio" env:"FSM_BINARY"`
+	FactorioRconPort   int    `long:"rcon-port" description:"Specify port for rcon admin console. Default random port" env:"FSM_RCON_PORT"`
+	GlibcCustom        string `long:"glibc-custom" description:"If custom glibc is required set this to true and add glibc-loc and glibc-lib-loc parameters. Default false" env:"FSM_GLIBC_CUSTOM"`
+	GlibcLocation      string `long:"glibc-loc" description:"Location glibc ld.so file if needed (ex. /opt/glibc-2.18/lib/ld-2.18.so). Default /opt/glibc-2.18/lib/ld-2.18.so" env:"FSM_GLIBC_LOCATION"`
+	GlibcLibLoc        string `long:"glibc-lib-loc" description:"Location of glibc lib folder (ex. /opt/glibc-2.18/lib). Default /opt/glibc-2.18/lib" env:"FSM_GLIBC_LIB"`
+	Autostart          string `long:"autostart" description:"Autostart factorio server on bootup of FSM [true/false/1/0]. Default false" env:"FSM_AUTOSTART"`
+	ModPackDir         string `long:"mod-pack-dir" description:"Directory to store mod packs. Default ./mod_packs" env:"FSM_MODPACK_DIR"`
+}
+
+// Secrets that were shipped in public example configs (or are well known
+// defaults). They give no protection, so they are replaced by random values.
+var publicCookieKeys = map[string]bool{
+	"topsecretkey": true,
+	// conf.json.example of develop after #446 (committed by accident)
+	"V0rAXMz3fNt6Bbu/bPoU1H5+mUf3lXswrn9HsTkCe3I=": true,
+}
+
+var publicRconPasswords = map[string]bool{
+	"factorio_rcon": true,
+	// conf.json.example of develop after #446 (committed by accident)
+	"crUKEVEtEnhVOevRIjhruPEX": true,
+}
+
+// FlexBool is a bool that can be read from JSON as true/false, "true"/"false"
+// or 1/0. It is always written as a plain JSON bool.
+type FlexBool bool
+
+func (b *FlexBool) UnmarshalJSON(data []byte) error {
+	var raw interface{}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	switch v := raw.(type) {
+	case bool:
+		*b = FlexBool(v)
+	case float64:
+		*b = v != 0
+	case string:
+		parsed, err := ParseBool(v)
+		if err != nil {
+			return err
+		}
+		*b = FlexBool(parsed)
+	case nil:
+	default:
+		return fmt.Errorf("cannot use %s as boolean", string(data))
+	}
+	return nil
+}
+
+// ParseBool accepts true/false/1/0 (case-insensitive, also yes/no/on/off).
+func ParseBool(v string) (bool, error) {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "true", "1", "yes", "on":
+		return true, nil
+	case "false", "0", "no", "off", "":
+		return false, nil
+	}
+	return false, fmt.Errorf("invalid boolean value %q (use true/false/1/0)", v)
 }
 
 type Config struct {
-	FactorioDir             string `json:"factorio_dir,omitempty"`
-	FactorioSavesDir        string `json:"saves_dir,omitempty"`
-	FactorioBaseModDir      string `json:"basemod_dir,omitempty"`
-	FactorioModsDir         string `json:"mods_dir,omitempty"`
-	FactorioModPackDir      string `json:"mod_pack_dir,omitempty"`
-	FactorioConfigFile      string `json:"config_file,omitempty"`
-	FactorioConfigDir       string `json:"config_directory,omitempty"`
-	FactorioLog             string `json:"logfile,omitempty"`
-	FactorioBinary          string `json:"factorio_binary,omitempty"`
-	FactorioRconPort        int    `json:"rcon_port,omitempty"`
-	FactorioRconPass        string `json:"rcon_pass,omitempty"`
-	FactorioCredentialsFile string `json:"factorio_credentials_file,omitempty"`
-	FactorioIP              string `json:"factorio_ip,omitempty"`
-	FactorioAdminFile       string `json:"factorio_admin_file,omitempty"`
-	ServerIP                string `json:"server_ip,omitempty"`
-	ServerPort              string `json:"server_port,omitempty"`
-	MaxUploadSize           int64  `json:"max_upload_size,omitempty"`
-	DatabaseFile            string `json:"database_file,omitempty"`
-	SQLiteDatabaseFile      string `json:"sq_lite_database_file,omitempty"`
-	CookieEncryptionKey     string `json:"cookie_encryption_key,omitempty"`
-	SettingsFile            string `json:"settings_file,omitempty"`
-	LogFile                 string `json:"log_file,omitempty"`
-	ConfFile                string `json:"-"`
-	GlibcCustom             string `json:"-"`
-	GlibcLocation           string `json:"-"`
-	GlibcLibLoc             string `json:"-"`
-	Autostart               string `json:"-"`
-	ConsoleCacheSize        int    `json:"console_cache_size,omitempty"` // the amount of cached lines, inside the factorio output cache
-	ConsoleLogFile          string `json:"console_log_file,omitempty"`
-	ChatLogFile             string `json:"chat_log_file,omitempty"` // separate log file for chat (incl join/quit)
-	Secure                  bool   `json:"secure"`                  // set to `false` to use this tool without SSL/TLS (Default: `true`)
+	FactorioDir             string   `json:"factorio_dir,omitempty"`
+	FactorioSavesDir        string   `json:"saves_dir,omitempty"`
+	FactorioBaseModDir      string   `json:"basemod_dir,omitempty"`
+	FactorioModsDir         string   `json:"mods_dir,omitempty"`
+	FactorioModPackDir      string   `json:"mod_pack_dir,omitempty"`
+	FactorioConfigFile      string   `json:"config_file,omitempty"`
+	FactorioConfigDir       string   `json:"config_directory,omitempty"`
+	FactorioLog             string   `json:"logfile,omitempty"`
+	FactorioBinary          string   `json:"factorio_binary,omitempty"`
+	FactorioRconPort        int      `json:"rcon_port,omitempty"`
+	FactorioRconPass        string   `json:"rcon_pass,omitempty"`
+	FactorioCredentialsFile string   `json:"factorio_credentials_file,omitempty"`
+	FactorioIP              string   `json:"factorio_ip,omitempty"`
+	FactorioAdminFile       string   `json:"factorio_admin_file,omitempty"`
+	ServerIP                string   `json:"server_ip,omitempty"`
+	ServerPort              string   `json:"server_port,omitempty"`
+	MaxUploadSize           int64    `json:"max_upload_size,omitempty"`
+	DatabaseFile            string   `json:"database_file,omitempty"`
+	SQLiteDatabaseFile      string   `json:"sq_lite_database_file,omitempty"`
+	CookieEncryptionKey     string   `json:"cookie_encryption_key,omitempty"`
+	SettingsFile            string   `json:"settings_file,omitempty"`
+	LogFile                 string   `json:"log_file,omitempty"`
+	ConfFile                string   `json:"-"`
+	GlibcCustom             string   `json:"-"`
+	GlibcLocation           string   `json:"-"`
+	GlibcLibLoc             string   `json:"-"`
+	Autostart               FlexBool `json:"autostart"`
+	ConsoleCacheSize        int      `json:"console_cache_size,omitempty"` // the amount of cached lines, inside the factorio output cache
+	ConsoleLogFile          string   `json:"console_log_file,omitempty"`
+	ChatLogFile             string   `json:"chat_log_file,omitempty"` // separate log file for chat (incl join/quit)
+	Secure                  bool     `json:"secure"`                  // set to `true` to mark session cookies Secure (requires HTTPS). Default: `false`
 }
 
 // set Configs default values. JSON unmarshal will replace when it found something different
 var instantiated = Config{
 	ConsoleCacheSize: 25,
-	Secure:           true,
 }
 
+func defaultFlags() Flags {
+	return Flags{
+		ConfFile:           "./conf.json",
+		FactorioDir:        "./",
+		ServerIP:           "0.0.0.0",
+		FactorioIP:         "0.0.0.0",
+		FactorioPort:       "80",
+		FactorioConfigFile: "config/config.ini",
+		FactorioMaxUpload:  20,
+		FactorioBinary:     "bin/x64/factorio",
+		GlibcCustom:        "false",
+		GlibcLocation:      "/opt/glibc-2.18/lib/ld-2.18.so",
+		GlibcLibLoc:        "/opt/glibc-2.18/lib",
+		Autostart:          "false",
+		ModPackDir:         "./mod_packs",
+	}
+}
+
+// NewConfig builds the configuration with the precedence
+// defaults < conf.json < environment (FSM_*) < CLI flags.
+// A broken configuration terminates the program with a clear error message.
 func NewConfig(args []string) Config {
+	cfg, err := LoadConfig(args)
+	if err != nil {
+		log.Fatalf("Error loading configuration: %s", err)
+	}
+	instantiated = cfg
+	return instantiated
+}
+
+// LoadConfig is like NewConfig but returns errors instead of exiting.
+func LoadConfig(args []string) (Config, error) {
 	var opts Flags
 	parser := flags.NewParser(&opts, flags.Default|flags.IgnoreUnknown)
 
@@ -83,42 +170,203 @@ func NewConfig(args []string) Config {
 			if flagsErr == flags.ErrHelp {
 				os.Exit(0)
 			}
+			return Config{}, err
 		default:
-			os.Exit(1)
+			return Config{}, err
 		}
 	}
 
-	instantiated.mapFlags(opts)
-	instantiated.loadServerConfig()
+	if opts.Autostart != "" {
+		if _, err := ParseBool(opts.Autostart); err != nil {
+			return Config{}, fmt.Errorf("autostart: %w", err)
+		}
+	}
 
-	abs, err := filepath.Abs(instantiated.FactorioModPackDir)
-	println(abs)
+	config := Config{
+		ConsoleCacheSize: 25,
+	}
 
-	return instantiated
+	confFile := opts.ConfFile
+	if confFile == "" {
+		confFile = defaultFlags().ConfFile
+	}
+	config.ConfFile = confFile
+
+	// conf.json is loaded first, so that it can influence the derived paths
+	fileKeys, err := config.updateConfigFile()
+	if err != nil {
+		return Config{}, err
+	}
+	var fileConf Config
+	if err := readJSONFile(confFile, &fileConf); err != nil {
+		return Config{}, err
+	}
+
+	// defaults < conf.json < env < flags (for the values that derive paths)
+	eff := defaultFlags()
+	if _, ok := fileKeys["factorio_dir"]; ok && fileConf.FactorioDir != "" {
+		eff.FactorioDir = fileConf.FactorioDir
+	}
+	eff.overlay(opts)
+	config.mapFlags(eff)
+
+	// conf.json overrides defaults
+	if err := readJSONFile(confFile, &config); err != nil {
+		return Config{}, err
+	}
+
+	// env and CLI flags override conf.json
+	config.applyExplicit(opts)
+
+	config.finish()
+	return config, nil
+}
+
+// overlay copies every explicitly set value of o into f.
+func (f *Flags) overlay(o Flags) {
+	if o.ConfFile != "" {
+		f.ConfFile = o.ConfFile
+	}
+	if o.FactorioDir != "" {
+		f.FactorioDir = o.FactorioDir
+	}
+	if o.ServerIP != "" {
+		f.ServerIP = o.ServerIP
+	}
+	if o.FactorioIP != "" {
+		f.FactorioIP = o.FactorioIP
+	}
+	if o.FactorioPort != "" {
+		f.FactorioPort = o.FactorioPort
+	}
+	if o.FactorioConfigFile != "" {
+		f.FactorioConfigFile = o.FactorioConfigFile
+	}
+	if o.FactorioMaxUpload != 0 {
+		f.FactorioMaxUpload = o.FactorioMaxUpload
+	}
+	if o.FactorioBinary != "" {
+		f.FactorioBinary = o.FactorioBinary
+	}
+	if o.FactorioRconPort != 0 {
+		f.FactorioRconPort = o.FactorioRconPort
+	}
+	if o.GlibcCustom != "" {
+		f.GlibcCustom = o.GlibcCustom
+	}
+	if o.GlibcLocation != "" {
+		f.GlibcLocation = o.GlibcLocation
+	}
+	if o.GlibcLibLoc != "" {
+		f.GlibcLibLoc = o.GlibcLibLoc
+	}
+	if o.Autostart != "" {
+		f.Autostart = o.Autostart
+	}
+	if o.ModPackDir != "" {
+		f.ModPackDir = o.ModPackDir
+	}
+}
+
+// applyExplicit re-applies the values the user explicitly set via env/flags on
+// top of the values loaded from conf.json.
+func (config *Config) applyExplicit(o Flags) {
+	if o.FactorioDir != "" {
+		config.FactorioDir = o.FactorioDir
+	}
+	if o.ServerIP != "" {
+		config.ServerIP = o.ServerIP
+	}
+	if o.FactorioIP != "" {
+		config.FactorioIP = o.FactorioIP
+	}
+	if o.FactorioPort != "" {
+		config.ServerPort = o.FactorioPort
+	}
+	if o.FactorioConfigFile != "" {
+		config.FactorioConfigFile = filepath.Join(config.FactorioDir, o.FactorioConfigFile)
+	}
+	if o.FactorioMaxUpload != 0 {
+		config.MaxUploadSize = o.FactorioMaxUpload * 100000
+	}
+	if o.FactorioBinary != "" {
+		config.FactorioBinary = joinDir(config.FactorioDir, o.FactorioBinary)
+	}
+	if o.FactorioRconPort != 0 {
+		config.FactorioRconPort = o.FactorioRconPort
+	}
+	if o.GlibcCustom != "" {
+		config.GlibcCustom = o.GlibcCustom
+	}
+	if o.GlibcLocation != "" {
+		config.GlibcLocation = o.GlibcLocation
+	}
+	if o.GlibcLibLoc != "" {
+		config.GlibcLibLoc = o.GlibcLibLoc
+	}
+	if o.Autostart != "" {
+		v, _ := ParseBool(o.Autostart) // validated before
+		config.Autostart = FlexBool(v)
+	}
+	if o.ModPackDir != "" {
+		config.FactorioModPackDir = o.ModPackDir
+	}
+}
+
+func joinDir(dir, p string) string {
+	if filepath.IsAbs(p) {
+		return p
+	}
+	return filepath.Join(dir, p)
 }
 
 func GetConfig() Config {
 	return instantiated
 }
 
-func (config *Config) updateConfigFile() {
-	file, err := os.Open(config.ConfFile)
-	failOnError(err, "Error opening file")
+func readJSONFile(path string, v interface{}) error {
+	file, err := os.Open(path)
+	if err != nil {
+		return fmt.Errorf("opening config file %s: %w", path, err)
+	}
 	defer file.Close()
 
+	if err := json.NewDecoder(file).Decode(v); err != nil {
+		return fmt.Errorf("config file %s is not valid JSON, fix or remove it (it will not be overwritten): %w", path, err)
+	}
+	return nil
+}
+
+// updateConfigFile fills in missing secrets in conf.json. It returns the set
+// of top-level keys present in the file. A malformed file is never overwritten.
+func (config *Config) updateConfigFile() (map[string]json.RawMessage, error) {
+	raw, err := os.ReadFile(config.ConfFile)
+	if err != nil {
+		return nil, fmt.Errorf("opening config file %s: %w", config.ConfFile, err)
+	}
+
+	// an empty (or whitespace-only) file is treated like {} and regenerated
+	emptyFile := len(strings.TrimSpace(string(raw))) == 0
+	if emptyFile {
+		raw = []byte("{}")
+	}
+
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &keys); err != nil {
+		return nil, fmt.Errorf("config file %s is not valid JSON, fix or remove it (it will not be overwritten): %w", config.ConfFile, err)
+	}
+
 	var conf Config
-	decoder := json.NewDecoder(file)
-	decoder.Decode(&conf)
+	if err := json.Unmarshal(raw, &conf); err != nil {
+		return nil, fmt.Errorf("config file %s has an invalid value: %w", config.ConfFile, err)
+	}
 
-	err = file.Close()
-	failOnError(err, "Error closing json file")
-
-	var resave bool
+	resave := emptyFile
 
 	// set cookie encryption key, if empty
 	// also set it, if the base64 string is not valid
 	_, base64Err := base64.StdEncoding.DecodeString(conf.CookieEncryptionKey)
-	if conf.CookieEncryptionKey == "" || conf.CookieEncryptionKey == "topsecretkey" || base64Err != nil {
+	if conf.CookieEncryptionKey == "" || publicCookieKeys[conf.CookieEncryptionKey] || base64Err != nil {
 		log.Println("CookieEncryptionKey invalid or empty, create new random one")
 		randomKey := securecookie.GenerateRandomKey(32)
 		conf.CookieEncryptionKey = base64.StdEncoding.EncodeToString(randomKey)
@@ -126,7 +374,7 @@ func (config *Config) updateConfigFile() {
 		resave = true
 	}
 
-	if conf.FactorioRconPass == "" || conf.FactorioRconPass == "factorio_rcon" {
+	if conf.FactorioRconPass == "" || publicRconPasswords[conf.FactorioRconPass] {
 		// password is "factorio" .. change it
 		conf.FactorioRconPass = GenerateRandomPassword()
 
@@ -152,32 +400,31 @@ func (config *Config) updateConfigFile() {
 
 	if resave {
 		// save json file again
-		file, err = os.Create(config.ConfFile)
-		failOnError(err, "Error opening file for writing")
+		file, err := os.Create(config.ConfFile)
+		if err != nil {
+			return nil, fmt.Errorf("opening config file %s for writing: %w", config.ConfFile, err)
+		}
 		defer file.Close()
 
 		encoder := json.NewEncoder(file)
 		encoder.SetIndent("", "\t")
-		err = encoder.Encode(conf)
-		failOnError(err, "Error encoding JSON config file.")
+		if err := encoder.Encode(conf); err != nil {
+			return nil, fmt.Errorf("encoding JSON config file: %w", err)
+		}
+
+		// keys may have changed
+		keys = nil
+		raw, err = os.ReadFile(config.ConfFile)
+		if err == nil {
+			_ = json.Unmarshal(raw, &keys)
+		}
 	}
+
+	return keys, nil
 }
 
-// Loads server configuration files
-// JSON config file contains default values,
-// config file will overwrite any provided flags
-func (config *Config) loadServerConfig() {
-	// load and potentially update conf.json
-	config.updateConfigFile()
-
-	file, err := os.Open(config.ConfFile)
-	failOnError(err, "Error loading config file.")
-	defer file.Close()
-
-	decoder := json.NewDecoder(file)
-	err = decoder.Decode(&config)
-	failOnError(err, "Error decoding JSON config file.")
-
+// finish derives the remaining values after all sources are merged.
+func (config *Config) finish() {
 	if !filepath.IsAbs(config.SettingsFile) {
 		config.SettingsFile = filepath.Join(config.FactorioConfigDir, config.SettingsFile)
 	}
@@ -194,6 +441,9 @@ func (config *Config) loadServerConfig() {
 		config.FactorioRconPort = randomPort()
 		log.Println("Rcon port is empty, generated new one:", config.FactorioRconPort)
 	}
+
+	log.Printf("Max upload: %d", config.MaxUploadSize)
+	log.Printf("Conffile: %s", config.ConfFile)
 }
 
 // Returns random port to use for rcon connection
@@ -205,7 +455,8 @@ func randomPort() int {
 }
 
 func (config *Config) mapFlags(flags Flags) {
-	config.Autostart = flags.Autostart
+	autostart, _ := ParseBool(flags.Autostart)
+	config.Autostart = FlexBool(autostart)
 	config.GlibcCustom = flags.GlibcCustom
 	config.GlibcLocation = flags.GlibcLocation
 	config.GlibcLibLoc = flags.GlibcLibLoc
@@ -221,18 +472,12 @@ func (config *Config) mapFlags(flags Flags) {
 	config.FactorioConfigFile = filepath.Join(flags.FactorioDir, flags.FactorioConfigFile)
 	config.FactorioCredentialsFile = "./factorio.auth"
 	config.FactorioAdminFile = "server-adminlist.json"
+	config.SettingsFile = "server-settings.json" // relative to the config directory
 	config.ConsoleLogFile = filepath.Join(flags.FactorioDir, "factorio-server-console.log")
 	config.FactorioRconPort = flags.FactorioRconPort
 
 	config.MaxUploadSize = flags.FactorioMaxUpload * 100000
-	log.Printf("Max upload: %d", config.MaxUploadSize)
-	log.Printf("Conffile: %s", config.ConfFile)
-
-	if filepath.IsAbs(flags.FactorioBinary) {
-		config.FactorioBinary = flags.FactorioBinary
-	} else {
-		config.FactorioBinary = filepath.Join(flags.FactorioDir, flags.FactorioBinary)
-	}
+	config.FactorioBinary = joinDir(flags.FactorioDir, flags.FactorioBinary)
 
 	if runtime.GOOS == "windows" {
 		appdata := os.Getenv("APPDATA")

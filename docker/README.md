@@ -33,6 +33,13 @@ Ignore `DOMAIN_NAME` and `EMAIL_ADDREESS` variables in `.env` file and run
 docker-compose -f docker-compose.simple.yaml up -d
 ```
 
+### Autostart and other settings
+
+All settings can be set with `FSM_*` environment variables (e.g. `FSM_AUTOSTART=true`, accepts `true`/`false`/`1`/`0`),
+in `fsm-data/conf.json` (`"autostart": true`) or as arguments after the image name
+(`docker run ... IMAGE --autostart true`). Precedence: defaults < conf.json < environment < arguments.
+See the "Configuration" section of the main README for the full list.
+
 ### Factorio version
 
 By default container will download the latest version of factorio. If you want to use specific version, you can change

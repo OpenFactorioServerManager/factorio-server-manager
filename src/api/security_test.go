@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/textproto"
 	"os"
+	"runtime"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -280,8 +281,13 @@ func TestModPackPortalInstallPoCs(t *testing.T) {
 	// a valid request is accepted by validation and only fails later (no credentials in tests)
 	rec := s.do(t, "POST", "/api/mods/packs/test/portal/install",
 		`{"downloadUrl":"/download/belt-balancer/5fc1aca2bfe1b005c6943bf1","fileName":"belt-balancer_3.0.0.zip","modName":"belt-balancer"}`, nil)
-	assert.Equal(t, http.StatusInternalServerError, rec.Code, rec.Body.String())
-	assert.Contains(t, rec.Body.String(), "credentials")
+	if os.Getenv("factorio_username") == "" {
+		assert.Equal(t, http.StatusInternalServerError, rec.Code, rec.Body.String())
+		assert.Contains(t, rec.Body.String(), "credentials")
+	} else {
+		// CI with mod portal secrets: the request passes validation and really downloads
+		assert.NotEqual(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	}
 }
 
 func TestModUploadFileNames(t *testing.T) {
@@ -293,6 +299,9 @@ func TestModUploadFileNames(t *testing.T) {
 	for _, route := range []string{"/api/mods/upload", "/api/mods/packs/test/mod/upload"} {
 		for _, name := range []string{"..\\..\\outside\\evil.zip", "..\\evil.zip", "C:\\evil.zip", "a\\b.zip", "x.txt", "x"} {
 			rec := s.upload(t, route, "mod_file", name, zipData)
+			if runtime.GOOS == "windows" && strings.Contains(name, "\\") {
+				continue // mime/multipart reduces backslash names to their base name on Windows
+			}
 			assert.GreaterOrEqual(t, rec.Code, 400, "%s %q: %s", route, name, rec.Body.String())
 			assert.Less(t, rec.Code, 500, "%s %q: %s", route, name, rec.Body.String())
 		}
@@ -339,6 +348,9 @@ func TestSaveHandlers(t *testing.T) {
 
 	for _, name := range []string{"..\\..\\outside\\secret.zip", "..\\x.zip", "C:\\x.zip", "a\\b.zip"} {
 		rec = s.upload(t, "/api/saves/upload", "savefile", name, []byte("x"))
+		if runtime.GOOS == "windows" {
+			continue // mime/multipart reduces backslash names to their base name on Windows
+		}
 		assert.Equal(t, http.StatusBadRequest, rec.Code, "name %q: %s", name, rec.Body.String())
 	}
 	rec = s.upload(t, "/api/saves/upload", "savefile", "x.txt", []byte("x"))

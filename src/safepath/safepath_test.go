@@ -3,6 +3,7 @@ package safepath
 import (
 	"errors"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -26,7 +27,12 @@ func TestValidateNameRejects(t *testing.T) {
 }
 
 func TestValidateNameAccepts(t *testing.T) {
-	for _, n := range []string{"test", "my pack", "Krastorio2_1.2.3.zip", "mod-list.json", "a.b", "ünï", ".hidden", "save (1).zip", "my..save.zip", "v1..2", "Save: test.zip", "trail ", "dot."} {
+	names := []string{"test", "my pack", "Krastorio2_1.2.3.zip", "mod-list.json", "a.b", "ünï", ".hidden", "save (1).zip", "my..save.zip", "v1..2"}
+	if runtime.GOOS != "windows" {
+		// only valid on non-Windows file systems
+		names = append(names, "Save: test.zip", "trail ", "dot.")
+	}
+	for _, n := range names {
 		if err := ValidateName(n); err != nil {
 			t.Errorf("ValidateName(%q) = %v", n, err)
 		}

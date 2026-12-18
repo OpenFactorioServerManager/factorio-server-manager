@@ -24,6 +24,35 @@ This tool runs on a Factorio server and allows management of the Factorio server
 #### Manage mods
 ![Factorio Server Manager Screenshot](screenshots/Screenshot_Mods.png)
 
+## Configuration
+
+Every setting can be given in `conf.json`, as an environment variable (`FSM_*`) or as a CLI flag.
+Precedence, lowest to highest: **defaults < `conf.json` < environment variables < CLI flags**.
+A malformed `conf.json` stops the manager with an error; it is never overwritten.
+
+| CLI flag | Environment variable | `conf.json` key | Default |
+|---|---|---|---|
+| `--conf` | `FSM_CONF` | - | `./conf.json` |
+| `--dir` | `FSM_DIR` | `factorio_dir` | `./` |
+| `--host` | `FSM_SERVER_IP` | `server_ip` | `0.0.0.0` |
+| `--port` | `FSM_PORT` | `server_port` | `80` |
+| `--game-bind-address` | `FSM_FACTORIO_IP` | `factorio_ip` | `0.0.0.0` |
+| `--config` | `FSM_FACTORIO_CONFIG_FILE` | `config_file` | `config/config.ini` |
+| `--max-upload` (MB) | `FSM_MAX_UPLOAD` | `max_upload_size` (x100000, bytes) | `20` |
+| `--bin` | `FSM_BINARY` | `factorio_binary` | `bin/x64/factorio` |
+| `--rcon-port` | `FSM_RCON_PORT` | `rcon_port` | random 40000-45000 |
+| `--autostart` | `FSM_AUTOSTART` | `autostart` | `false` |
+| `--mod-pack-dir` | `FSM_MODPACK_DIR` | `mod_pack_dir` | `./mod_packs` |
+| `--glibc-custom` | `FSM_GLIBC_CUSTOM` | - | `false` |
+| `--glibc-loc` | `FSM_GLIBC_LOCATION` | - | `/opt/glibc-2.18/lib/ld-2.18.so` |
+| `--glibc-lib-loc` | `FSM_GLIBC_LIB` | - | `/opt/glibc-2.18/lib` |
+
+Boolean values (`autostart`) accept `true`/`false`/`1`/`0`. With `autostart` enabled, the Factorio server
+is started with the latest save when the manager boots. In Docker, extra arguments after the image name
+are passed to the manager, e.g. `docker run ... IMAGE --autostart true`.
+`secure` (`conf.json` only, default `false`) marks session cookies as Secure; enable it only when serving over HTTPS.
+See `conf.json.example` for the remaining `conf.json`-only keys.
+
 ## [Installation and Usage](https://github.com/OpenFactorioServerManager/factorio-server-manager/wiki/Installation-and-Usage)
 
 ## [Development](https://github.com/OpenFactorioServerManager/factorio-server-manager/wiki/Development)
