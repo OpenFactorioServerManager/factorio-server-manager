@@ -3,33 +3,61 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-## [0.11.0] - TBD
+## [0.11.0] - 2026-12-18
+
+### Upgrade notes / behaviour changes
+Please read before upgrading:
+- **Build requirements:** Go **1.26+** and Node.js **20.19+** (CI uses Node 22). Release zips and the Docker image are unaffected.
+- **Configuration precedence** is now strictly *defaults < `conf.json` < environment (`FSM_*`) < CLI flags*. Environment variable names are uppercase and prefixed with `FSM_` (see [docs/configuration.md](docs/configuration.md)).
+- **An invalid `conf.json` is now fatal** (the manager stops with an error and never overwrites the file). An invalid `--game-port` / `FSM_FACTORIO_PORT` is fatal too; an invalid `factorio_port` in `conf.json` is ignored with a warning.
+- **Secure session cookie:** the `secure` flag defaults to `false` (plain HTTP works out of the box). Set `"secure": true` when HTTPS is terminated by a reverse proxy. With built-in TLS (`tls_cert` / `tls_key`) the cookie is always `Secure`.
+- **Upload limit:** `--max-upload` / `FSM_MAX_UPLOAD` (MB, default **1024**) is now really enforced on all upload endpoints; larger uploads get HTTP 413. In `conf.json`, `max_upload_size` is in bytes.
+- **Game port range:** the game port must be between **1024 and 65535**; other ports are rejected.
+- **User management is admin-only:** listing, adding and removing users needs the `admin` role. If a database has no admin, the oldest user is promoted on startup. The last admin and your own user cannot be removed.
+- **Mods:** *Load Mods from Save* deletes all installed mods first (a confirmation is shown) and needs a factorio.com mod portal login.
+- **Docker:** `factorio.auth` and `mod_packs` now live in the `/opt/fsm-data` volume (existing files are copied once on start). **Map `/opt/fsm-data` explicitly**: the entrypoint warns when it is not mapped, because the admin login is lost with the container otherwise. Factorio is only re-downloaded when the version differs.
+- **Authentication modes:** in `proxy` mode `proxy_trusted_cidrs` is required and local login/user management are disabled; `none` disables authentication entirely.
+
+### Security
+- Fixed path traversal and SSRF in mod portal, mod pack and save handling (GHSL-2024-309, GHSL-2024-310, GHSL-2024-311; advisory [GHSA-5333-h826-vrm4](https://github.com/OpenFactorioServerManager/factorio-server-manager/security/advisories/GHSA-5333-h826-vrm4)). Names of saves, mods and mod packs are validated as a single safe path element, mod portal download URLs are pinned to `https://mods.factorio.com/download/...` with checked redirects and no non-public addresses. Malformed mod zips no longer terminate the manager. **Everybody should upgrade.**
+- Updated Go and npm dependencies to patched versions (`golang.org/x/crypto`, `x/net`, `gorilla/websocket`, react-router 7, axios 1.x, ...). This is why Go 1.26 and Node 20+ are required to build.
+- Role checks use one helper (`User.IsAdmin`); user list responses no longer contain password hashes. Cross-site state-changing requests are rejected in `proxy` and `none` mode.
+
 ### Added
 - Documentation in the repository (`docs/`) with a CI check that every setting is documented and links resolve
 - Optional built-in HTTPS (`tls_cert` / `tls_key`)
-- Authentication modes `local`, `proxy` (trusted reverse proxy header) and `none`
+- Authentication modes `local`, `proxy` (trusted reverse proxy header, `proxy_auth_header`, `proxy_trusted_cidrs`) and `none`
+- Autostart is a persistent setting (`autostart` in `conf.json`, `FSM_AUTOSTART`, `--autostart`) and accepts `true`/`false`/`1`/`0`
+- Factorio 2.0 / **Space Age** support: switch between Space Age and Vanilla (`space-age`, `quality`, `elevated-rails` in `mod-list.json`); DLC mods are skipped by *Load Mods from Save*
+- *Load Mods from Save* with a result list (installed/skipped/failed); mod portal login with e-mail verification code and a loading indicator
+- Upload of `mod-settings.dat` and `mod-list.json`; multi file upload with progress
+- Saves/mods UI: newest-first saves, copy a save, mod author column, collapsible mod packs, live mod portal login status
 - The replies of the game to console commands are shown in the console
 - Save the running game under a new name from the Saves page (RCON `/server-save`)
 - The last used game bind address and port are remembered in `conf.json` and prefilled in the Controls form; `--game-port` sets the default port and `--game-port-lock` fixes it - supersedes #356, thanks to @karlh5926
-- Optional automatic restart after a crash (`--auto-restart`) with exponential backoff and a maximum number of attempts
+- Optional automatic restart after a crash (`--auto-restart`, `auto_restart_max_attempts`) with exponential backoff
 - Translatable web UI (i18next): English and Russian, the language is chosen in the sidebar (or on the login page) and remembered in the browser; `npm run test:i18n` checks the translation files for missing keys - thanks to @Nawot
-### Fixed
-- The game is started with `--mod-directory`, so a custom mods directory works
-- Windows: stopping the server no longer kills the game while it is still writing the save
+- Documentation in the repository (`docs/`) with a CI check that every setting is documented and links resolve
+- Docker: `tzdata` (`TZ` works), optional non-root mode via `PUID`/`PGID`, warning for an unmapped `/opt/fsm-data`, Factorio is only downloaded when the installed version differs from `FACTORIO_VERSION`, entrypoint forwards CLI arguments to the manager - Supersedes #355, thanks to @huin
+- CI: tests for the Docker entrypoint, a container smoke test, actionlint, Go tests on Linux and Windows, and a tag-triggered release workflow that builds the zips, creates the GitHub release and pushes `ofsm/ofsm:latest` and the version tag. Only `develop` publishes `ofsm/ofsm:develop`.
+
 ### Changed
-- Configuration environment variables are now uppercase and prefixed with FSM
-- updated all dependencies - Thanks to @jannaahs and @knoxfighter
-- removed CGO as dependency
-- User management (list/add/remove users) now requires the `admin` role; other users can still change their own password. New users can be created as `admin` or `user`. If an existing database has no admin at all, the oldest user is promoted to admin on startup.
-- The last admin and your own user can no longer be removed; user list responses no longer contain password hashes
-- `max-upload` / `FSM_MAX_UPLOAD` (MB, default 1024) is now enforced on all upload endpoints (saves, mods, mod packs, mod-settings.dat, mod-list.json); larger uploads get a `413` with a clear message. Previously the value was converted wrongly and never enforced.
-- Docker: `factorio.auth` and `mod_packs` are now stored in the `/opt/fsm-data` volume (existing files are migrated on start) - Supersedes #355, thanks to @huin
-- Docker: the entrypoint warns when `/opt/fsm-data` is not an explicit volume mapping (container layer or anonymous volume)
-- Docker: Factorio is only downloaded when the installed version differs from `FACTORIO_VERSION`
-- Docker: `tzdata` added (`TZ` works), optional non-root mode via `PUID`/`PGID`
+- Updated all dependencies - thanks to @jannaahs and @knoxfighter
+- Removed CGO as dependency (pure Go SQLite)
+- Mod handling is more resilient: nil-safe mod directory walks, the mods directory is kept, *Update all* runs sequentially and reports failures, initialisation errors are reported instead of crashing
+- Game server process handling and console rework: clearer start/stop state, more reliable console output
+- Configuration environment variables are now uppercase and prefixed with `FSM_`
+- New users can be created as `admin` or `user`; duplicate user names are resolved and rejected
 
 ### Fixed
-- Selecting a file in the mod and save upload forms was not passed to the form, so uploads from the UI sent no file
+- The shipped `conf.json.example` (and so the release zips and the Docker image) limited uploads to about 2 MB (`max_upload_size` was 2000000 bytes) now that the limit is enforced; it is now 1024 MB like the built-in default
+- The game is started with `--mod-directory`, so a custom mods directory works
+- Windows: stopping the server no longer kills the game while it is still writing the save
+- Selecting a file in the mod and save upload forms was not passed to the form, so uploads from the UI sent no file; save and mod upload fixes
+- Duplicate user names, the server settings form submit and multi-line descriptions
+- Error messages on password change; the password fields are cleared after a successful change
+- Port validation in the UI (maximum value, IP format), missing redirect on reload, a typo in the help page
+- `config.json` truncation when saving, `Load Latest` shown where it did not belong
 
 ## [0.10.1] - 2021-03-09
 ### Fixed

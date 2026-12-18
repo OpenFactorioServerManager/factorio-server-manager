@@ -3,7 +3,7 @@ ARG BASE_IMAGE=ubuntu
 FROM ${BASE_IMAGE}
 
 ENV FACTORIO_VERSION=stable \
-    MANAGER_VERSION=0.10.1 \
+    MANAGER_VERSION=0.11.0 \
     RCON_PASS=""
 
 VOLUME /opt/fsm-data /opt/factorio/saves /opt/factorio/mods /opt/factorio/config
