@@ -358,11 +358,6 @@ func ModUploadHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// the uploads changed the mods directory: list again
-	mods, resp, err = CreateNewMods(w)
-	if err != nil {
-		return
-	}
 	resp = modUploadResponse{ModsResultList: mods.ListInstalledMods(), Results: results}
 }
 

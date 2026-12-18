@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/OpenFactorioServerManager/factorio-server-manager/bootstrap"
 	"github.com/stretchr/testify/assert"
@@ -172,4 +173,52 @@ func TestLimitUploadHelper(t *testing.T) {
 	assert.True(t, uploadTooLarge(err))
 	assert.False(t, uploadTooLarge(io.EOF))
 	assert.False(t, uploadTooLarge(nil))
+}
+
+// The multi-file mod upload counts all files against the limit together (whole request body).
+func TestModUploadMultipleFilesCountTogether(t *testing.T) {
+	t.Setenv("FSM_MAX_UPLOAD", "1") // 1 MB
+	s := newSecEnv(t)
+	pad := func(name string) []byte { return append(modZip(t, name), bytes.Repeat([]byte("a"), 700<<10)...) } // each below 1 MB, together above
+	files := map[string][]byte{"one_1.0.0.zip": pad("one"), "two_1.0.0.zip": pad("two")}
+	rec := s.uploadMany(t, "/api/mods/upload", "mod_file", files, []string{"one_1.0.0.zip", "two_1.0.0.zip"})
+	assert.Equal(t, http.StatusRequestEntityTooLarge, rec.Code, rec.Body)
+	assert.Contains(t, rec.Body, "maximum upload size is 1 MB")
+	assert.NoFileExists(t, filepath.Join(s.ModsDir, "one_1.0.0.zip"))
+	assert.NoFileExists(t, filepath.Join(s.ModsDir, "two_1.0.0.zip"))
+
+	// the same without a Content-Length: the body reader cap has to fire
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	for _, n := range []string{"one_1.0.0.zip", "two_1.0.0.zip"} {
+		pw, err := mw.CreateFormFile("mod_file", n)
+		require.NoError(t, err)
+		pw.Write(files[n])
+	}
+	mw.Close()
+	req := httptest.NewRequest("POST", "/api/mods/upload", struct{ io.Reader }{&buf})
+	req.ContentLength = -1
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.AddCookie(s.cookie)
+	rr := httptest.NewRecorder()
+	s.router.ServeHTTP(rr, req)
+	assert.Equal(t, http.StatusRequestEntityTooLarge, rr.Code, rr.Body.String())
+	assert.NoFileExists(t, filepath.Join(s.ModsDir, "one_1.0.0.zip"))
+
+	// within the limit, several files still give a result per file
+	rec = s.uploadMany(t, "/api/mods/upload", "mod_file",
+		map[string][]byte{"ok_1.0.0.zip": modZip(t, "ok"), "bad.txt": []byte("x")}, []string{"ok_1.0.0.zip", "bad.txt"})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body)
+	assert.Contains(t, rec.Body, `"file_name":"ok_1.0.0.zip","success":true`)
+	assert.Contains(t, rec.Body, `"file_name":"bad.txt","success":false`)
+}
+
+// Saves are not admin-only: a plain user can copy a save (and is still authenticated).
+func TestSaveCopyAllowedForPlainUser(t *testing.T) {
+	s, _, bob := userEnv(t)
+	s.writeSave(t, "a.zip", "data", time.Now())
+	s.cookie = bob
+	rec := s.do(t, "POST", "/api/saves/copy", `{"source":"a.zip","target":"b"}`, nil)
+	assert.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.FileExists(t, filepath.Join(s.SavesDir, "b.zip"))
 }
