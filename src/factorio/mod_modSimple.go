@@ -18,6 +18,44 @@ var modListMu sync.Mutex
 // renameFile is os.Rename; a variable so tests can simulate a failing rename.
 var renameFile = os.Rename
 
+// dlcModNames are the Factorio 2.0 DLC mods that ship with the game.
+var dlcModNames = []string{"space-age", "quality", "elevated-rails"}
+
+// IsBuiltinMod reports whether name ships with Factorio itself and is therefore
+// never downloaded from the mod portal.
+func IsBuiltinMod(name string) bool {
+	if name == "base" || name == "core" {
+		return true
+	}
+	for _, dlc := range dlcModNames {
+		if name == dlc {
+			return true
+		}
+	}
+	return false
+}
+
+// DLCSupported is true unless the installed base version is known to be
+// older than 2.0.
+func DLCSupported() bool {
+	var v Version
+	if err := v.UnmarshalText([]byte(GetFactorioServer().BaseModVersion)); err != nil || v == NilVersion {
+		return true
+	}
+	return !v.Less(Version{2, 0, 0, 0})
+}
+
+// defaultBuiltinMods is what mod-list.json contains for a fresh install.
+func defaultBuiltinMods() []ModSimple {
+	mods := []ModSimple{{Name: "base", Enabled: true}}
+	if DLCSupported() {
+		for _, name := range dlcModNames {
+			mods = append(mods, ModSimple{Name: name, Enabled: true})
+		}
+	}
+	return mods
+}
+
 type ModSimple struct {
 	Name    string `json:"name"`
 	Enabled bool   `json:"enabled"`
@@ -55,11 +93,7 @@ func (modSimpleList *ModSimpleList) listInstalledMods() error {
 		log.Println("no mod-list.json found ... create new one ...")
 
 		//mod-list.json does not exist, create one
-		baseMod := ModSimple{
-			Name:    "base",
-			Enabled: true,
-		}
-		modSimpleList.Mods = append(modSimpleList.Mods, baseMod)
+		modSimpleList.Mods = append(modSimpleList.Mods, defaultBuiltinMods()...)
 		err = modSimpleList.saveModInfoJson()
 		if err != nil {
 			log.Printf("error saving mod-list.json: %s", err)
@@ -77,6 +111,15 @@ func (modSimpleList *ModSimpleList) listInstalledMods() error {
 	if err != nil {
 		log.Printf("ModSimpleList ... error while decode mod-info.json: %s", err)
 		return err
+	}
+
+	// Factorio 2.0 lists the DLC mods explicitly; a list without them makes the
+	// server complain that the active mods do not match, so add what is missing.
+	if modSimpleList.ensureBuiltinMods() {
+		if err = modSimpleList.saveModInfoJson(); err != nil {
+			log.Printf("error saving mod-list.json: %s", err)
+			return err
+		}
 	}
 
 	return nil
@@ -118,6 +161,79 @@ func (modSimpleList *ModSimpleList) saveModInfoJson() error {
 	}
 
 	return nil
+}
+
+// ensureBuiltinMods adds the built-in mods that are missing in the list (enabled)
+// and returns whether anything changed.
+func (modSimpleList *ModSimpleList) ensureBuiltinMods() bool {
+	changed := false
+	for _, builtin := range defaultBuiltinMods() {
+		if !modSimpleList.CheckModExists(builtin.Name) {
+			modSimpleList.Mods = append(modSimpleList.Mods, builtin)
+			changed = true
+		}
+	}
+	return changed
+}
+
+// SpaceAgeEnabled reports whether the Space Age DLC mods are enabled.
+func (modSimpleList *ModSimpleList) SpaceAgeEnabled() bool {
+	for _, mod := range modSimpleList.Mods {
+		if mod.Name == "space-age" {
+			return mod.Enabled
+		}
+	}
+	return false
+}
+
+// SetSpaceAge enables or disables the Space Age DLC (space-age, quality and
+// elevated-rails) and persists it in mod-list.json. Disabled means vanilla.
+func (modSimpleList *ModSimpleList) SetSpaceAge(enabled bool) error {
+	if !DLCSupported() {
+		return errors.New("the installed Factorio version has no Space Age DLC")
+	}
+	modListMu.Lock()
+	defer modListMu.Unlock()
+	if err := modSimpleList.refresh(); err != nil {
+		return err
+	}
+	for _, name := range dlcModNames {
+		modSimpleList.setBuiltin(name, enabled)
+	}
+	return modSimpleList.saveModInfoJson()
+}
+
+func (modSimpleList *ModSimpleList) setBuiltin(name string, enabled bool) {
+	for i := range modSimpleList.Mods {
+		if modSimpleList.Mods[i].Name == name {
+			modSimpleList.Mods[i].Enabled = enabled
+			return
+		}
+	}
+	modSimpleList.Mods = append(modSimpleList.Mods, ModSimple{Name: name, Enabled: enabled})
+}
+
+// SetDLCFromModNames enables exactly the DLC mods contained in names (the mod
+// list of a save) and disables the others. Does nothing for versions without DLC.
+func (modSimpleList *ModSimpleList) SetDLCFromModNames(names []string) error {
+	if !DLCSupported() {
+		return nil
+	}
+	modListMu.Lock()
+	defer modListMu.Unlock()
+	if err := modSimpleList.refresh(); err != nil {
+		return err
+	}
+	for _, dlc := range dlcModNames {
+		enabled := false
+		for _, name := range names {
+			if name == dlc {
+				enabled = true
+			}
+		}
+		modSimpleList.setBuiltin(dlc, enabled)
+	}
+	return modSimpleList.saveModInfoJson()
 }
 
 // refresh re-reads mod-list.json so the change below is applied to what is on disk

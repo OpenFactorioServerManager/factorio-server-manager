@@ -25,6 +25,7 @@ func SetupModPacks(t *testing.T, empty bool, emptyMods bool) {
 		t.Skip("needs mod portal credentials")
 	}
 
+	restoreTestConfig()
 	config := bootstrap.GetConfig()
 
 	// check if dev directory exists and create it
@@ -795,7 +796,7 @@ func TestModPackModPortalInstallMultipleHandler(t *testing.T) {
 
 		requestBody := strings.NewReader(`[{"name": "belt-balancer", "version": "3.0.0"}, {"name": "train-station-overview", "version": "3.0.0"}]`)
 
-		expected := `{"mods":[{"name":"belt-balancer","version":"3.0.0","title":"Belt Balancer","author":"knoxfighter","file_name":"belt-balancer_3.0.0.zip","factorio_version":"1.1.0.0","dependencies":null,"compatibility":true,"enabled":true},{"name":"train-station-overview","version":"3.0.0","title":"Train Station Overview","author":"knoxfighter","file_name":"train-station-overview_3.0.0.zip","factorio_version":"1.1.0.0","dependencies":null,"compatibility":true,"enabled":true}]}`
+		expected := `{"mods":[{"name":"belt-balancer","version":"3.0.0","title":"Belt Balancer","author":"knoxfighter","file_name":"belt-balancer_3.0.0.zip","factorio_version":"1.1.0.0","dependencies":null,"compatibility":true,"enabled":true},{"name":"train-station-overview","version":"3.0.0","title":"Train Station Overview","author":"knoxfighter","file_name":"train-station-overview_3.0.0.zip","factorio_version":"1.1.0.0","dependencies":null,"compatibility":true,"enabled":true}],"results":[{"name":"belt-balancer","version":"3.0.0","status":"installed"},{"name":"train-station-overview","version":"3.0.0","status":"installed"}]}`
 
 		CallRoute(t, method, baseRoute, route, requestBody, handlerFunc, http.StatusOK, expected)
 	})
@@ -806,7 +807,7 @@ func TestModPackModPortalInstallMultipleHandler(t *testing.T) {
 
 		requestBody := strings.NewReader(`[{"name": "askdhcb", "version": "2.1.2"}]`)
 
-		CallRoute(t, method, baseRoute, route, requestBody, handlerFunc, http.StatusInternalServerError, "")
+		CallRoute(t, method, baseRoute, route, requestBody, handlerFunc, http.StatusOK, "")
 	})
 
 	t.Run("unknown version", func(t *testing.T) {
@@ -815,7 +816,7 @@ func TestModPackModPortalInstallMultipleHandler(t *testing.T) {
 
 		requestBody := strings.NewReader(`[{"name": "belt-balancer", "version": "0.1.12"}]`)
 
-		CallRoute(t, method, baseRoute, route, requestBody, handlerFunc, http.StatusInternalServerError, "")
+		CallRoute(t, method, baseRoute, route, requestBody, handlerFunc, http.StatusOK, "")
 	})
 
 	ModPackEmptyBodyTest(t, method, baseRoute, route, handlerFunc)

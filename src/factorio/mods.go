@@ -45,9 +45,32 @@ func DeleteAllMods() error {
 		return err
 	}
 
+	// remember the state of the built-in mods (vanilla / Space Age)
+	modListMu.Lock()
+	var keep []ModSimple
+	if old, err := ioutil.ReadFile(filepath.Join(config.FactorioModsDir, "mod-list.json")); err == nil {
+		var oldList ModSimpleList
+		if json.Unmarshal(old, &oldList) == nil {
+			for _, mod := range oldList.Mods {
+				if IsBuiltinMod(mod.Name) {
+					keep = append(keep, mod)
+				}
+			}
+		}
+	}
+	modListMu.Unlock()
+
 	if err := emptyDir(config.FactorioModsDir); err != nil {
 		log.Printf("emptying FactorioModsDir failed: %s", err)
 		return err
+	}
+
+	if len(keep) > 0 {
+		list := ModSimpleList{Destination: config.FactorioModsDir, Mods: keep}
+		list.ensureBuiltinMods()
+		modListMu.Lock()
+		defer modListMu.Unlock()
+		return list.saveModInfoJson()
 	}
 
 	return nil
@@ -113,12 +136,7 @@ func ModStartUp() {
 			//create mod-info.json
 			modSimpleList := ModSimpleList{
 				Destination: modPackDir,
-				Mods: []ModSimple{
-					ModSimple{
-						Name:    "base",
-						Enabled: true,
-					},
-				},
+				Mods:        defaultBuiltinMods(),
 			}
 			newJson, _ := json.Marshal(modSimpleList)
 

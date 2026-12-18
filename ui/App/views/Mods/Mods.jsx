@@ -12,6 +12,7 @@ import Fuse from "fuse.js";
 import CreateModPack from "./components/CreateModPack";
 import ModPack from "./components/ModPack";
 import ModList from "./components/ModList";
+import DlcToggle from "./components/DlcToggle";
 
 const Mods = ({serverStatus}) => {
 
@@ -22,12 +23,15 @@ const Mods = ({serverStatus}) => {
     const [isDeletingAllMods, setIsDeletingAllMods] = useState(false);
     const [isUpdatingAllMods, setIsUpdatingAllMods] = useState(false);
     const [updatableMods, setUpdatableMods] = useState([]);
+    // bumped whenever mods are (re)loaded, so the DLC state is refetched
+    const [dlcReloadKey, setDlcReloadKey] = useState(0);
 
     const addUpdatableMod = mod => {
         setUpdatableMods(mods => [...mods, mod])
     };
 
     const fetchInstalledMods = () => {
+        setDlcReloadKey(key => key + 1);
         modsResource.installed()
             .then(setInstalledMods);
     };
@@ -133,6 +137,7 @@ const Mods = ({serverStatus}) => {
                     </Tab>
                 </TabControl>
             }
+            <DlcToggle disabled={disabled} reloadKey={dlcReloadKey}/>
             <Panel
                 title="Mods"
                 className="mb-6"

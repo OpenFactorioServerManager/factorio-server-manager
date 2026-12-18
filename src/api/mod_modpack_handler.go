@@ -490,10 +490,7 @@ func ModPackModPortalInstallMultipleHandler(w http.ResponseWriter, r *http.Reque
 
 	w.Header().Set("Content-Type", "application/json;charset=UTF-8")
 
-	var data []struct {
-		Name    string           `json:"name"`
-		Version factorio.Version `json:"version"`
-	}
+	var data []factorio.WantedMod
 	resp, err = ReadFromRequestBody(w, r, &data)
 	if err != nil {
 		return
@@ -504,38 +501,11 @@ func ModPackModPortalInstallMultipleHandler(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	modList := packMap[packName].Mods
-	for _, datum := range data {
-		details, err, statusCode := factorio.ModPortalModDetails(datum.Name)
-		if err != nil || statusCode != http.StatusOK {
-			resp = fmt.Sprintf("Error in getting mod details from mod portal: %s", err)
-			log.Println(resp)
-			w.WriteHeader(http.StatusInternalServerError)
-			return
-		}
 
-		//find correct mod-version
-		var found = false
+	results := factorio.InstallModsFromPortal(&modList, data)
 
-		for _, release := range details.Releases {
-			if release.Version.Equals(datum.Version) {
-				found = true
-
-				err := modList.DownloadMod(release.DownloadURL, release.FileName, details.Name)
-				if err != nil {
-					resp = fmt.Sprintf("Error downloading mod {%s}, error: %s", details.Name, err)
-					log.Println(resp)
-					w.WriteHeader(http.StatusInternalServerError)
-					return
-				}
-				break
-			}
-		}
-
-		if !found {
-			log.Printf("Error downloading mod {%s}, error: %s", details.Name, "version not found")
-			w.WriteHeader(http.StatusInternalServerError)
-		}
+	resp = factorio.InstallResponse{
+		ModsResult: modList.ListInstalledMods().ModsResult,
+		Results:    results,
 	}
-
-	resp = modList.ListInstalledMods()
 }

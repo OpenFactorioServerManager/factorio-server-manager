@@ -36,13 +36,25 @@ const mods = {
         const response = await client.post('/api/mods/delete/all');
         return response.data;
     },
+    dlc: {
+        get: async () => {
+            const response = await client.get('/api/mods/dlc');
+            return response.data;
+        },
+        set: async spaceAge => {
+            const response = await client.post('/api/mods/dlc', {space_age: spaceAge});
+            return response.data;
+        }
+    },
     downloadAllURL: '/api/mods/download',
     portal: {
-        login: async (username, password) => {
+        // errors are not flashed globally: the login form shows them (and may ask for the e-mail code)
+        login: async (username, password, emailCode) => {
             const response = await client.post('/api/mods/portal/login', {
                 username,
-                password
-            });
+                password,
+                emailCode
+            }, {skipErrorFlash: true});
             return response.data;
         },
         status: async () => {
