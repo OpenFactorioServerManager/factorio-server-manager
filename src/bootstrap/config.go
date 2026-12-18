@@ -338,7 +338,7 @@ func (config *Config) updateConfigFile() (map[string]json.RawMessage, error) {
 		return nil, fmt.Errorf("config file %s is not valid JSON, fix or remove it (it will not be overwritten): %w", config.ConfFile, err)
 	}
 
-	var conf Config
+	conf := Config{Secure: true} // keep the documented default when the key is absent
 	if err := json.Unmarshal(raw, &conf); err != nil {
 		return nil, fmt.Errorf("config file %s has an invalid value: %w", config.ConfFile, err)
 	}
