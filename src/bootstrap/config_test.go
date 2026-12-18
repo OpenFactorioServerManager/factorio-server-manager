@@ -367,3 +367,16 @@ func TestSaveGameBindKeepsBrokenConf(t *testing.T) {
 		t.Fatalf("broken file was modified: %s", raw)
 	}
 }
+
+// the shipped example must load and carry the documented defaults
+func TestConfExampleLoads(t *testing.T) {
+	clearEnv(t)
+	raw, err := os.ReadFile(filepath.Join("..", "..", "conf.json.example"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := load(t, string(raw)) // load works on a copy in a temp dir
+	if cfg.FactorioPort != 34197 || bool(cfg.FactorioPortLock) || bool(cfg.AutoRestart) || cfg.FactorioIP != "0.0.0.0" {
+		t.Fatalf("example values: %+v", cfg)
+	}
+}

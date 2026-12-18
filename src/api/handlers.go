@@ -462,37 +462,44 @@ func StartServer(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	server.Savefile, server.BindIP, server.Port = req.Savefile, req.BindIP, req.Port
 
 	// Check if savefile was submitted with request to start server.
-	if server.Savefile == "" {
+	if req.Savefile == "" {
 		resp = "Error starting Factorio server: No save file provided"
 		log.Println(resp)
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
 
-	if server.Savefile != "Load Latest" && !strings.HasPrefix(server.Savefile, "Load Latest (") {
-		if _, err = factorio.SavePath(server.Savefile); err != nil {
+	if req.Savefile != "Load Latest" && !strings.HasPrefix(req.Savefile, "Load Latest (") {
+		if _, err = factorio.SavePath(req.Savefile); err != nil {
 			resp = fmt.Sprintf("Error starting Factorio server: invalid save file name: %s", err)
 			log.Println(resp)
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
 	}
-	if server.BindIP != "" && net.ParseIP(server.BindIP) == nil {
+	if req.BindIP != "" && net.ParseIP(req.BindIP) == nil {
 		resp = "Error starting Factorio server: invalid bind ip"
 		log.Println(resp)
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	if server.Port < 0 || server.Port > 65535 {
+	if req.Port < 0 || req.Port > 65535 {
 		resp = "Error starting Factorio server: invalid port"
 		log.Println(resp)
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
 
+	// the request is valid, only now it changes the server
+	server.Savefile, server.BindIP, server.Port = req.Savefile, req.BindIP, req.Port
+	if server.BindIP == "" {
+		server.BindIP = "0.0.0.0"
+	}
+	if server.Port == 0 {
+		server.Port = 34197
+	}
 	server.Port = factorio.GamePort(bootstrap.GetConfig(), server.Port)
 
 	go func() {

@@ -96,7 +96,19 @@ func (server *Server) autostart() {
 
 }
 
+// applyConfig takes the defaults shown in the UI from the configuration: the
+// last used (or configured) bind address and port prefill the Controls form.
+func (server *Server) applyConfig(config bootstrap.Config) {
+	server.BindIP = config.FactorioIP
+	server.Port = config.FactorioPort
+	server.PortLock = bool(config.FactorioPortLock)
+	server.AutoRestart = bool(config.AutoRestart)
+	server.RestartMax = config.AutoRestartMaxAttempts
+}
+
 func SetFactorioServer(server Server) {
+	supMu.Lock()
+	defer supMu.Unlock()
 	instantiated = server
 }
 
@@ -121,12 +133,7 @@ func NewFactorioServer() (err error) {
 	}()
 	config := bootstrap.GetConfig()
 
-	// the last used (or configured) bind address and port prefill the Controls
-	server.BindIP = config.FactorioIP
-	server.Port = config.FactorioPort
-	server.PortLock = bool(config.FactorioPortLock)
-	server.AutoRestart = bool(config.AutoRestart)
-	server.RestartMax = config.AutoRestartMaxAttempts
+	server.applyConfig(config)
 	if err = os.MkdirAll(config.FactorioConfigDir, 0755); err != nil {
 		log.Printf("failed to create config directory: %v", err)
 		return
