@@ -32,7 +32,7 @@
     "classnames": "^2.3.2",
     "cross-env": "^7.0.3",
     "css-loader": "^6.8.1",
-    "css-minimizer-webpack-plugin": "^5.0.1",
+    "css-minimizer-webpack-plugin": "^8.0.0",
     "file-loader": "^6.2.0",
     "locks": "^0.2.2",
     "mini-css-extract-plugin": "^2.7.6",
@@ -41,8 +41,8 @@
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "react-native-listener": "^1.1.0",
-    "react-router": "^6.17.0",
-    "react-router-dom": "^6.17.0",
+    "react-router": "^7.18.8",
+    "react-router-dom": "^7.18.8",
     "resolve-url-loader": "^5.0.0",
     "sass": "^1.69.5",
     "sass-loader": "^13.3.2",
@@ -56,11 +56,14 @@
     "@fortawesome/fontawesome-svg-core": "^6.4.2",
     "@fortawesome/free-solid-svg-icons": "^6.4.2",
     "@fortawesome/react-fontawesome": "^0.2.0",
-    "axios": "^1.6.0",
+    "axios": "^1.22.0",
     "fuse.js": "^7.0.0",
     "react-hook-form": "^7.47.0",
     "regenerator-runtime": "^0.14.0",
     "semver": "^7.3.7",
     "tailwindcss": "^3.3.5"
+  },
+  "overrides": {
+    "css-what": "^8.1.0"
   }
 }
