@@ -2,6 +2,8 @@
 
 FSM_DATA=/opt/fsm-data
 FACTORIO_DIR=/opt/factorio
+FSM_APP_DIR=/opt/fsm
+MOUNTINFO=/proc/self/mountinfo
 
 log() {
     echo "[entrypoint] $*"
@@ -11,7 +13,7 @@ warn_if_not_mounted() {
     # /opt/fsm-data should be an explicit mapping (named volume or host directory). Otherwise
     # it is either in the container layer (lost when the container is removed) or in an
     # anonymous volume created by the image's VOLUME instruction (easy to lose track of).
-    line=$(grep " $FSM_DATA " /proc/self/mountinfo 2>/dev/null | head -n 1)
+    line=$(grep " $FSM_DATA " $MOUNTINFO 2>/dev/null | head -n 1)
     if [ -z "$line" ]; then
         log "WARNING: $FSM_DATA is not a mounted volume. Your admin login, settings, mod portal credentials"
         log "WARNING: and mod packs will be LOST when this container is removed or recreated."
@@ -34,7 +36,7 @@ init_config() {
     jq_cmd="${jq_cmd} | .sq_lite_database_file = \"$FSM_DATA/sqlite.db\""
     jq_cmd="${jq_cmd} | .log_file = \"$FSM_DATA/factorio-server-manager.log\""
 
-    jq "${jq_cmd}" /opt/fsm/conf.json >$FSM_DATA/conf.json
+    jq "${jq_cmd}" $FSM_APP_DIR/conf.json >$FSM_DATA/conf.json
 }
 
 # Keep the mod portal credentials and the mod packs in the persistent data directory.
@@ -52,13 +54,13 @@ migrate_data_paths() {
     fi
 
     # Files from the previous locations (working dir /opt/fsm) are copied once, never overwritten.
-    if [ -f /opt/fsm/factorio.auth ] && [ ! -e $FSM_DATA/factorio.auth ] \
+    if [ -f $FSM_APP_DIR/factorio.auth ] && [ ! -e $FSM_DATA/factorio.auth ] \
         && [ "$(jq -r .factorio_credentials_file "$conf")" = "$FSM_DATA/factorio.auth" ]; then
-        cp -p /opt/fsm/factorio.auth $FSM_DATA/factorio.auth && log "migrated /opt/fsm/factorio.auth to $FSM_DATA"
+        cp -p $FSM_APP_DIR/factorio.auth $FSM_DATA/factorio.auth && log "migrated $FSM_APP_DIR/factorio.auth to $FSM_DATA"
     fi
-    if [ -d /opt/fsm/mod_packs ] && [ ! -e $FSM_DATA/mod_packs ] \
+    if [ -d $FSM_APP_DIR/mod_packs ] && [ ! -e $FSM_DATA/mod_packs ] \
         && [ "$(jq -r .mod_pack_dir "$conf")" = "$FSM_DATA/mod_packs" ]; then
-        cp -a /opt/fsm/mod_packs $FSM_DATA/mod_packs && log "migrated /opt/fsm/mod_packs to $FSM_DATA"
+        cp -a $FSM_APP_DIR/mod_packs $FSM_DATA/mod_packs && log "migrated $FSM_APP_DIR/mod_packs to $FSM_DATA"
     fi
 }
 
@@ -103,7 +105,7 @@ install_game() {
     tarball=/tmp/factorio_${FACTORIO_VERSION}.tar.xz
     if curl --fail --silent --show-error --location "https://www.factorio.com/get-download/${FACTORIO_VERSION}/headless/linux64" \
             --output "$tarball"; then
-        tar -xf "$tarball" -C /opt
+        tar -xf "$tarball" -C "$(dirname $FACTORIO_DIR)"
         status=$?
         rm -f "$tarball"
         return $status
@@ -132,17 +134,29 @@ fix_ownership() {
     fi
     chown "$PUID:$PGID" $FACTORIO_DIR
     find $FACTORIO_DIR -maxdepth 1 -type f -exec chown "$PUID:$PGID" {} +
-    chown "$PUID:$PGID" /opt/fsm
+    chown "$PUID:$PGID" $FSM_APP_DIR
 }
+
+# True when running as root with a non-root PUID/PGID requested.
+drop_privileges_wanted() {
+    [ "$(id -u)" = "0" ] && { [ "$PUID" != "0" ] || [ "$PGID" != "0" ]; }
+}
+
+ids_are_numeric() {
+    case "$PUID$PGID" in
+        *[!0-9]*) return 1 ;;
+    esac
+}
+
+# Tests source this file to call the functions above without running the entrypoint.
+[ -n "$FSM_ENTRYPOINT_LIB" ] && return 0
 
 PUID=${PUID:-0}
 PGID=${PGID:-${PUID}}
 
 # Optional non-root mode: fix ownership as root, then re-run this script as PUID:PGID.
-if [ "$(id -u)" = "0" ] && { [ "$PUID" != "0" ] || [ "$PGID" != "0" ]; }; then
-    case "$PUID$PGID" in
-        *[!0-9]*) log "ERROR: PUID and PGID must be numeric"; exit 1 ;;
-    esac
+if drop_privileges_wanted; then
+    ids_are_numeric || { log "ERROR: PUID and PGID must be numeric"; exit 1; }
     warn_if_not_mounted
     mkdir -p $FSM_DATA $FACTORIO_DIR
     fix_ownership
@@ -165,4 +179,4 @@ install_game || exit 1
 
 # --conf and --dir are fixed here (extra args after the image name can override them).
 # Other settings can be given via FSM_* env vars or extra args (docker run IMAGE --autostart true).
-cd /opt/fsm && exec ./factorio-server-manager --conf $FSM_DATA/conf.json --dir $FACTORIO_DIR "$@"
+cd $FSM_APP_DIR && exec ./factorio-server-manager --conf $FSM_DATA/conf.json --dir $FACTORIO_DIR "$@"

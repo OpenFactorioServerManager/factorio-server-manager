@@ -168,6 +168,10 @@ Authentication is supported in the application, but it is recommended to ensure 
 ## Development
 For development purposes it also has the ability to create the docker image from local sourcecode. This is done by running `build.sh` in the `docker` directory. This will delete all old executables and the node_modules directory (runs `make build`). The created docker image will have the tag `factorio-server-manager:dev`.
 
+### Tests
+* `bash docker/tests/entrypoint_test.sh` unit-tests `entrypoint.sh` (version skip, migration, PUID/PGID, volume warning) and the image definition; needs only bash and jq.
+* `docker/tests/smoke.sh IMAGE` runs a built image (persistence across recreate, `TZ`, `PUID`/`PGID`, warning); set `CONTAINER_CLI=podman` to use podman.
+
 ### Creating release bundles
 The local image takes its base image from the `BASE_IMAGE` build argument (default `ubuntu`), e.g. to avoid Docker Hub rate limits:
 `docker build --build-arg BASE_IMAGE=mirror.gcr.io/library/ubuntu -f Dockerfile-local -t factorio-server-manager:dev .`

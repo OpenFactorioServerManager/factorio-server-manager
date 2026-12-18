@@ -204,3 +204,42 @@ func TestPublicSecretsAreReplaced(t *testing.T) {
 		t.Fatal("secrets are not unique per install")
 	}
 }
+
+// The Docker entrypoint stores factorio.auth and mod_packs in the data volume by writing these
+// two keys into conf.json; they must override the defaults (./factorio.auth, ./mod_packs).
+func TestDataPathsFromConfJSON(t *testing.T) {
+	clearEnv(t)
+	cfg := load(t, `{"factorio_credentials_file":"/data/factorio.auth","mod_pack_dir":"/data/mod_packs"}`)
+	if cfg.FactorioCredentialsFile != "/data/factorio.auth" {
+		t.Errorf("credentials file = %q", cfg.FactorioCredentialsFile)
+	}
+	if cfg.FactorioModPackDir != "/data/mod_packs" {
+		t.Errorf("mod pack dir = %q", cfg.FactorioModPackDir)
+	}
+}
+
+func TestDataPathDefaultsWithoutConfJSONKeys(t *testing.T) {
+	clearEnv(t)
+	cfg := load(t, `{}`)
+	if cfg.FactorioCredentialsFile != "./factorio.auth" || cfg.FactorioModPackDir != "./mod_packs" {
+		t.Errorf("defaults changed: %q %q", cfg.FactorioCredentialsFile, cfg.FactorioModPackDir)
+	}
+}
+
+// conf.json is rewritten by the manager (e.g. to store generated secrets); the entrypoint's
+// data paths must not be lost by that.
+func TestDataPathsSurviveResave(t *testing.T) {
+	clearEnv(t)
+	p := writeConf(t, `{"factorio_credentials_file":"/data/factorio.auth","mod_pack_dir":"/data/mod_packs","cookie_encryption_key":""}`)
+	args := []string{"--conf", p, "--dir", t.TempDir()}
+	if _, err := LoadConfig(args); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadConfig(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.FactorioCredentialsFile != "/data/factorio.auth" || cfg.FactorioModPackDir != "/data/mod_packs" {
+		t.Errorf("paths lost after resave: %q %q", cfg.FactorioCredentialsFile, cfg.FactorioModPackDir)
+	}
+}
