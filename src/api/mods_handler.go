@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"mime/multipart"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -238,6 +239,57 @@ func ModUpdateAllHandler(w http.ResponseWriter, r *http.Request) {
 	resp = mods.UpdateMods(requests)
 }
 
+// modUploadResult is the outcome of one uploaded file.
+type modUploadResult struct {
+	FileName string `json:"file_name"`
+	Success  bool   `json:"success"`
+	Error    string `json:"error,omitempty"`
+}
+
+// modUploadResponse is the list of installed mods plus one result per uploaded file.
+type modUploadResponse struct {
+	factorio.ModsResultList
+	Results []modUploadResult `json:"results"`
+}
+
+// storeUploadedModFile installs one uploaded file: a mod zip, or the fixed names
+// mod-settings.dat / mod-list.json, which replace the files in the mods directory.
+func storeUploadedModFile(mods *factorio.Mods, fileHeader *multipart.FileHeader) (status int, err error) {
+	formFile, err := fileHeader.Open()
+	if err != nil {
+		return http.StatusBadRequest, fmt.Errorf("error getting uploaded file: %s", err)
+	}
+	defer formFile.Close()
+
+	if filepath.Ext(fileHeader.Filename) == ".zip" {
+		if err = mods.UploadMod(formFile, fileHeader); err != nil {
+			return statusForError(err, http.StatusInternalServerError), fmt.Errorf("error saving file to mods: %s", err)
+		}
+		return http.StatusOK, nil
+	}
+	if fileHeader.Filename == "mod-settings.dat" || fileHeader.Filename == "mod-list.json" {
+		// only the two fixed names above reach this point; still go through the shared check
+		modsDir, err := safepath.Join(bootstrap.GetConfig().FactorioModsDir, fileHeader.Filename)
+		if err != nil {
+			return http.StatusBadRequest, fmt.Errorf("invalid file name: %s", err)
+		}
+		file, err := os.Create(modsDir)
+		if err != nil {
+			return http.StatusBadRequest, fmt.Errorf("error creating %s: %s", fileHeader.Filename, err)
+		}
+		defer file.Close()
+		if _, err = io.Copy(file, formFile); err != nil {
+			return http.StatusBadRequest, fmt.Errorf("error saving %s: %s", fileHeader.Filename, err)
+		}
+		return http.StatusOK, nil
+	}
+	return http.StatusBadRequest, errors.New("The uploaded file wasn't a zip-file, a mod-settings.dat or a mod-list.json")
+}
+
+// ModUploadHandler accepts one or several files in the form field "mod_file".
+// Every file gets its own entry in "results". A single failing file answers with
+// its error status; with several files the request answers 200 and
+// every failure is listed in "results".
 func ModUploadHandler(w http.ResponseWriter, r *http.Request) {
 	var err error
 	var resp interface{}
@@ -248,71 +300,70 @@ func ModUploadHandler(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json;charset=UTF-8")
 
+	// the limit applies to the whole request body, all files together
 	if !limitUpload(w, r) {
 		resp = tooLarge(w)
 		return
 	}
 
-	formFile, fileHeader, err := r.FormFile("mod_file")
-	if err != nil {
+	if err = r.ParseMultipartForm(32 << 20); err != nil || r.MultipartForm == nil {
 		if uploadTooLarge(err) {
 			resp = tooLarge(w)
 			return
 		}
-		resp = fmt.Sprintf("error getting uploaded file: %s", err)
+		resp = fmt.Sprintf("error getting uploaded file: %v", err)
 		log.Println(resp)
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	defer formFile.Close()
+	fileHeaders := r.MultipartForm.File["mod_file"]
+	if len(fileHeaders) == 0 {
+		resp = "error getting uploaded file: no file in field mod_file"
+		log.Println(resp)
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
 
 	mods, resp, err := CreateNewMods(w)
 	if err != nil {
 		return
 	}
 
-	// if the file is a zip file, we handle it as mod
-	// if the file is mod-settings.dat or mod-list.json, we just replace the
-	if filepath.Ext(fileHeader.Filename) == ".zip" {
-		err = mods.UploadMod(formFile, fileHeader)
+	results := make([]modUploadResult, 0, len(fileHeaders))
+	firstStatus := http.StatusOK
+	var firstErr error
+	for _, fileHeader := range fileHeaders {
+		status, err := storeUploadedModFile(&mods, fileHeader)
+		result := modUploadResult{FileName: fileHeader.Filename, Success: err == nil}
 		if err != nil {
-			resp = fmt.Sprintf("error saving file to mods: %s", err)
-			log.Println(resp)
-			w.WriteHeader(statusForError(err, http.StatusInternalServerError))
-			return
+			log.Println(err)
+			result.Error = err.Error()
+			if firstErr == nil {
+				firstErr, firstStatus = err, status
+			}
 		}
-	} else if fileHeader.Filename == "mod-settings.dat" || fileHeader.Filename == "mod-list.json" {
-		// only the two fixed names above reach this point; still go through the shared check
-		modsDir, err := safepath.Join(bootstrap.GetConfig().FactorioModsDir, fileHeader.Filename)
-		if err != nil {
-			resp = fmt.Sprintf("invalid file name: %s", err)
-			log.Println(resp)
-			w.WriteHeader(http.StatusBadRequest)
-			return
+		results = append(results, result)
+	}
+
+	failed := 0
+	for _, result := range results {
+		if !result.Success {
+			failed++
 		}
-		file, err := os.Create(modsDir)
-		if err != nil {
-			resp = fmt.Sprintf("error creating %s: %s", fileHeader.Filename, err)
-			log.Println(resp)
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		defer file.Close()
-		_, err = io.Copy(file, formFile)
-		if err != nil {
-			resp = fmt.Sprintf("error saving %s: %s", fileHeader.Filename, err)
-			log.Println(resp)
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-	} else {
-		resp = fmt.Sprintf("The uploaded file wasn't a zip-file, a mod-settings. dat or a mod-info.json")
-		log.Println(resp)
-		w.WriteHeader(http.StatusBadRequest)
+	}
+
+	if len(results) == 1 && failed == 1 {
+		resp = firstErr.Error()
+		w.WriteHeader(firstStatus)
 		return
 	}
 
-	resp = mods.ListInstalledMods()
+	// the uploads changed the mods directory: list again
+	mods, resp, err = CreateNewMods(w)
+	if err != nil {
+		return
+	}
+	resp = modUploadResponse{ModsResultList: mods.ListInstalledMods(), Results: results}
 }
 
 func ModDownloadHandler(w http.ResponseWriter, r *http.Request) {
