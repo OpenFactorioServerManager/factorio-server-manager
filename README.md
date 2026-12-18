@@ -50,6 +50,7 @@ A malformed `conf.json` stops the manager with an error; it is never overwritten
 Boolean values (`autostart`) accept `true`/`false`/`1`/`0`. With `autostart` enabled, the Factorio server
 is started with the latest save when the manager boots. In Docker, extra arguments after the image name
 are passed to the manager, e.g. `docker run ... IMAGE --autostart true`.
+`secure` (`conf.json` only, default `false`) marks session cookies as Secure; enable it only when serving over HTTPS.
 See `conf.json.example` for the remaining `conf.json`-only keys.
 
 ## [Installation and Usage](https://github.com/OpenFactorioServerManager/factorio-server-manager/wiki/Installation-and-Usage)

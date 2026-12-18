@@ -106,13 +106,12 @@ type Config struct {
 	ConsoleCacheSize        int      `json:"console_cache_size,omitempty"` // the amount of cached lines, inside the factorio output cache
 	ConsoleLogFile          string   `json:"console_log_file,omitempty"`
 	ChatLogFile             string   `json:"chat_log_file,omitempty"` // separate log file for chat (incl join/quit)
-	Secure                  bool     `json:"secure"`                  // set to `false` to use this tool without SSL/TLS (Default: `true`)
+	Secure                  bool     `json:"secure"`                  // set to `true` to mark session cookies Secure (requires HTTPS). Default: `false`
 }
 
 // set Configs default values. JSON unmarshal will replace when it found something different
 var instantiated = Config{
 	ConsoleCacheSize: 25,
-	Secure:           true,
 }
 
 func defaultFlags() Flags {
@@ -171,7 +170,6 @@ func LoadConfig(args []string) (Config, error) {
 
 	config := Config{
 		ConsoleCacheSize: 25,
-		Secure:           true,
 	}
 
 	confFile := opts.ConfFile
@@ -333,17 +331,23 @@ func (config *Config) updateConfigFile() (map[string]json.RawMessage, error) {
 		return nil, fmt.Errorf("opening config file %s: %w", config.ConfFile, err)
 	}
 
+	// an empty (or whitespace-only) file is treated like {} and regenerated
+	emptyFile := len(strings.TrimSpace(string(raw))) == 0
+	if emptyFile {
+		raw = []byte("{}")
+	}
+
 	var keys map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &keys); err != nil {
 		return nil, fmt.Errorf("config file %s is not valid JSON, fix or remove it (it will not be overwritten): %w", config.ConfFile, err)
 	}
 
-	conf := Config{Secure: true} // keep the documented default when the key is absent
+	var conf Config
 	if err := json.Unmarshal(raw, &conf); err != nil {
 		return nil, fmt.Errorf("config file %s has an invalid value: %w", config.ConfFile, err)
 	}
 
-	var resave bool
+	resave := emptyFile
 
 	// set cookie encryption key, if empty
 	// also set it, if the base64 string is not valid

@@ -147,3 +147,32 @@ func TestSettingsFileDefault(t *testing.T) {
 		t.Fatalf("settings file defaulted to directory: %s", cfg.SettingsFile)
 	}
 }
+
+func TestFreshInstallSecureFalse(t *testing.T) {
+	clearEnv(t)
+	// no secure key, fresh install: resave happens, secure must end up false
+	if cfg := load(t, `{}`); cfg.Secure {
+		t.Fatal("secure must default to false")
+	}
+	if cfg := load(t, `{"secure": true}`); !cfg.Secure {
+		t.Fatal("explicit secure:true must be kept")
+	}
+	// conf.json.example ships secure:false
+	ex, err := os.ReadFile("../../conf.json.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg := load(t, string(ex)); cfg.Secure {
+		t.Fatal("conf.json.example must not enable secure cookies")
+	}
+}
+
+func TestEmptyConfIsRegenerated(t *testing.T) {
+	clearEnv(t)
+	for _, content := range []string{"", "  \n\t\n"} {
+		cfg := load(t, content)
+		if cfg.CookieEncryptionKey == "" || cfg.FactorioRconPass == "" || cfg.Secure {
+			t.Fatalf("empty conf.json not regenerated properly: %+v", cfg)
+		}
+	}
+}
