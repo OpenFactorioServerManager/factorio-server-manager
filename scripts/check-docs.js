@@ -3,7 +3,7 @@
 //  1. every flag, environment variable and conf.json key defined in
 //     src/bootstrap/config.go is documented in docs/configuration.md
 //  2. relative links in README.md, docker/README.md and docs/*.md resolve
-//     (file exists, and #anchor exists in the target markdown file)
+//     (also CHANGELOG.md; file exists, and #anchor exists in the target markdown file)
 const fs = require('fs');
 const path = require('path');
 
@@ -53,7 +53,7 @@ function walk(dir) {
     return fs.readdirSync(dir, {withFileTypes: true}).flatMap(e =>
         e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]);
 }
-const mdFiles = [path.join(root, 'README.md'), path.join(root, 'docker/README.md'),
+const mdFiles = [path.join(root, 'README.md'), path.join(root, 'docker/README.md'), path.join(root, 'CHANGELOG.md'),
     ...walk(path.join(root, 'docs')).filter(f => f.endsWith('.md'))];
 
 function slug(heading) {

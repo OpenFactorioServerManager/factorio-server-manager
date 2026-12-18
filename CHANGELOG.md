@@ -24,7 +24,6 @@ Please read before upgrading:
 - Role checks use one helper (`User.IsAdmin`); user list responses no longer contain password hashes. Cross-site state-changing requests are rejected in `proxy` and `none` mode.
 
 ### Added
-- Documentation in the repository (`docs/`) with a CI check that every setting is documented and links resolve
 - Optional built-in HTTPS (`tls_cert` / `tls_key`)
 - Authentication modes `local`, `proxy` (trusted reverse proxy header, `proxy_auth_header`, `proxy_trusted_cidrs`) and `none`
 - Autostart is a persistent setting (`autostart` in `conf.json`, `FSM_AUTOSTART`, `--autostart`) and accepts `true`/`false`/`1`/`0`
