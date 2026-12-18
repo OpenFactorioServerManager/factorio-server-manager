@@ -38,7 +38,7 @@ docker-compose -f docker-compose.simple.yaml up -d
 All settings can be set with `FSM_*` environment variables (e.g. `FSM_AUTOSTART=true`, accepts `true`/`false`/`1`/`0`),
 in `fsm-data/conf.json` (`"autostart": true`) or as arguments after the image name
 (`docker run ... IMAGE --autostart true`). Precedence: defaults < conf.json < environment < arguments.
-See the "Configuration" section of the main README for the full list.
+See [docs/configuration.md](../docs/configuration.md) for the full list. More Docker documentation: [docs/docker.md](../docs/docker.md).
 
 ### Persistent data (important)
 
@@ -104,7 +104,7 @@ services:
 ```
 
 Do not publish the manager's port directly in this mode. `FSM_AUTH_MODE=none` disables authentication completely and is
-only meant for a trusted LAN. See the main README for details.
+only meant for a trusted LAN. See [docs/authentication.md](../docs/authentication.md) for details.
 
 ### Factorio version
 
