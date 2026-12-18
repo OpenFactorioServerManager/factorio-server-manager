@@ -11,9 +11,10 @@ const CreateSaveForm = ({onSuccess, serverRunning}) => {
     const [isLoading, setIsLoading] = useState(false);
 
     const onSubmit = async (data, e) => {
-        setIsLoading(true)
+        setIsLoading(true);
         // a running game cannot create a new map, but it can save itself under a new name
-        (serverRunning ? saves.serverSave(data.savefile) : saves.create(data.savefile))
+        const request = serverRunning ? saves.serverSave(data.savefile) : saves.create(data.savefile);
+        request
             .then(() => {
                 e.target.reset();
                 onSuccess();

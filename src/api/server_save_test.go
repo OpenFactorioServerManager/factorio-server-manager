@@ -73,3 +73,10 @@ func TestServerSaveUsesRconAndValidatesName(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Contains(t, rec.Body.String(), "Game saved as done")
 }
+
+// the new route sits behind the auth middleware like every other API route
+func TestServerSaveRequiresLogin(t *testing.T) {
+	s := newSecEnv(t)
+	rec := s.doReader(t, "POST", "/api/saves/server-save/foo", nil, nil, false)
+	require.Equal(t, http.StatusUnauthorized, rec.Code, rec.Body.String())
+}
