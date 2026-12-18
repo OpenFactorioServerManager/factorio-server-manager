@@ -94,6 +94,8 @@ func SetupAuth() {
 		panic(err)
 	}
 
+	auth.ensureAdminExists()
+
 	var userCount int64
 	auth.db.Model(&User{}).Count(&userCount)
 
@@ -104,7 +106,7 @@ func SetupAuth() {
 		var user User
 		user.Username = "admin"
 		user.Password = password
-		user.Role = "admin"
+		user.Role = RoleAdmin
 
 		err := auth.addUser(user)
 		if err != nil {
@@ -144,28 +146,103 @@ func (a *Auth) checkPassword(username, password string) error {
 	return nil
 }
 
-func (a *Auth) deleteUser(username string) error {
-	adminUsers := []User{}
-	adminQuery := a.db.Find(&User{}).Where(&User{Role: "admin"}).Find(&adminUsers)
-	if adminQuery.Error != nil {
-		log.Printf("Error retrieving admin user list from database: %s", adminQuery.Error)
-		return adminQuery.Error
-	}
+const (
+	RoleAdmin = "admin"
+	RoleUser  = "user"
+)
 
-	for _, user := range adminUsers {
-		if user.Username == username {
-			if adminQuery.RowsAffected == 1 {
-				return errors.New("cannot delete single admin user")
+var (
+	errLastAdmin    = errors.New("cannot delete the last admin user")
+	errUserNotFound = errors.New("user not found")
+	errUserExists   = errors.New("user already exists")
+)
+
+// IsAdmin is the single place that decides whether a user may manage other users.
+func (u User) IsAdmin() bool {
+	return u.Role == RoleAdmin
+}
+
+// currentUser returns the user belonging to the session of the request.
+func currentUser(r *http.Request) (User, error) {
+	session, err := sessionStore.Get(r, "authentication")
+	if err != nil {
+		return User{}, err
+	}
+	username, ok := session.Values["username"].(string)
+	if !ok {
+		return User{}, errors.New("no username in session")
+	}
+	return auth.getUser(username)
+}
+
+// RequireAdmin wraps a handler so that only users with the admin role may call it.
+func RequireAdmin(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		user, err := currentUser(r)
+		if err != nil {
+			http.Error(w, "could not determine current user", http.StatusUnauthorized)
+			return
+		}
+		if !user.IsAdmin() {
+			log.Printf("User %s tried to access admin-only %s %s", user.Username, r.Method, r.URL.Path)
+			http.Error(w, "this action requires the admin role", http.StatusForbidden)
+			return
+		}
+		next(w, r)
+	}
+}
+
+// deleteUser removes a user, refusing to remove the last remaining admin.
+func (a *Auth) deleteUser(username string) error {
+	return a.db.Transaction(func(tx *gorm.DB) error {
+		var user User
+		if err := tx.Where("username = ?", username).Take(&user).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return errUserNotFound
+			}
+			log.Printf("Error reading user from database: %s", err)
+			return err
+		}
+
+		if user.IsAdmin() {
+			var admins int64
+			if err := tx.Model(&User{}).Where("role = ?", RoleAdmin).Count(&admins).Error; err != nil {
+				log.Printf("Error counting admin users: %s", err)
+				return err
+			}
+			if admins <= 1 {
+				return errLastAdmin
 			}
 		}
-	}
 
-	result := a.db.Model(&User{}).Where(&User{Username: username}).Unscoped().Delete(&User{})
-	if result.Error != nil {
-		log.Printf("Error deleting user from database: %s", result.Error)
-		return result.Error
+		if err := tx.Unscoped().Delete(&user).Error; err != nil {
+			log.Printf("Error deleting user from database: %s", err)
+			return err
+		}
+		return nil
+	})
+}
+
+// ensureAdminExists makes sure an install with users but no admin (e.g. migrated
+// from an older version) does not end up locked out: the oldest user becomes admin.
+func (a *Auth) ensureAdminExists() {
+	var admins, total int64
+	a.db.Model(&User{}).Where("role = ?", RoleAdmin).Count(&admins)
+	a.db.Model(&User{}).Count(&total)
+	if admins > 0 || total == 0 {
+		return
 	}
-	return nil
+	var first User
+	if err := a.db.Order("id asc").Take(&first).Error; err != nil {
+		log.Printf("Error finding user to promote: %s", err)
+		return
+	}
+	first.Role = RoleAdmin
+	if err := a.db.Save(&first).Error; err != nil {
+		log.Printf("Error promoting user %s to admin: %s", first.Username, err)
+		return
+	}
+	log.Printf("No admin user existed; promoted %s to admin.", first.Username)
 }
 
 func (a *Auth) hasUser(username string) (bool, error) {

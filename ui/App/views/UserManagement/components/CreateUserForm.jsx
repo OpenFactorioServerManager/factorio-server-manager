@@ -3,26 +3,25 @@ import React from "react";
 import user from "../../../../api/resources/user";
 import Button from "../../../components/Button";
 import Label from "../../../components/Label";
+import Select from "../../../components/Select";
 import Input from "../../../components/Input";
 import Error from "../../../components/Error";
 
 const CreateUserForm = ({updateUserList}) => {
-    const roleValue = "admin";
-
     const {
         register,
         handleSubmit,
         formState: {errors},
         watch
     } = useForm({
-        values: {
-            role: roleValue,
+        defaultValues: {
+            role: "user",
         }
     });
     const password = watch('password');
 
     const onSubmit = async (data) => {
-        const res = await user.add(data);
+        const res = await user.add(data).catch(() => null);
         if (res) {
             updateUserList()
         }
@@ -40,10 +39,12 @@ const CreateUserForm = ({updateUserList}) => {
             </div>
             <div className="mb-4">
                 <Label htmlFor="role" text="Role"/>
-                <Input register={register('role', {required: true})}
-                       value={roleValue}
-                       disabled={true}
-                       placeholder="Role"
+                <Select register={register('role', {required: true})}
+                        defaultValue="user"
+                        options={[
+                            {name: "User (cannot manage users)", value: "user"},
+                            {name: "Admin", value: "admin"},
+                        ]}
                 />
                 <Error error={errors.role} message="Role is required"/>
             </div>

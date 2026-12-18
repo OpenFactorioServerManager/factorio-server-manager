@@ -229,19 +229,19 @@ var apiRoutes = Routes{
 		"ListUsers",
 		"GET",
 		"/user/list",
-		ListUsers,
+		RequireAdmin(ListUsers),
 		false,
 	}, {
 		"AddUser",
 		"POST",
 		"/user/add",
-		AddUser,
+		RequireAdmin(AddUser),
 		false,
 	}, {
 		"RemoveUser",
 		"POST",
 		"/user/remove",
-		RemoveUser,
+		RequireAdmin(RemoveUser),
 		false,
 	}, {
 		"ChangePassword",

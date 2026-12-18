@@ -5,7 +5,7 @@ import {FontAwesomeIcon} from "@fortawesome/react-fontawesome";
 import {faBars} from "@fortawesome/free-solid-svg-icons";
 import {Flash} from "./Flash";
 
-const Layout = ({handleLogout, serverStatus}) => {
+const Layout = ({handleLogout, serverStatus, isAdmin}) => {
 
     const [isNavCollapsed, setIsNavCollapsed] = useState(true);
 
@@ -79,7 +79,7 @@ const Layout = ({handleLogout, serverStatus}) => {
                     <div className="py-4 px-2 accentuated">
                         <h1 className="text-dirty-white text-lg mb-2 mx-4">FSM Administration</h1>
                         <div className="text-white text-center rounded-sm bg-black shadow-inner mx-4 p-1">
-                            <Link to="/user-management">Users</Link>
+                            <Link to="/user-management">{isAdmin ? "Users" : "Account"}</Link>
                             <Link to="/help" last={true}>Help</Link>
                         </div>
                     </div>

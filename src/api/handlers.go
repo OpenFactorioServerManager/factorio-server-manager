@@ -20,6 +20,7 @@ import (
 	"github.com/OpenFactorioServerManager/factorio-server-manager/bootstrap"
 	"github.com/OpenFactorioServerManager/factorio-server-manager/factorio"
 	"github.com/gorilla/sessions"
+	"gorm.io/gorm"
 
 	"github.com/gorilla/mux"
 )
@@ -160,7 +161,16 @@ func UploadSave(w http.ResponseWriter, r *http.Request) {
 
 	log.Println("Uploading save file")
 
+	if !limitUpload(w, r) {
+		resp = tooLarge(w)
+		return
+	}
+
 	if err := r.ParseMultipartForm(32 << 20); err != nil || r.MultipartForm == nil {
+		if uploadTooLarge(err) {
+			resp = tooLarge(w)
+			return
+		}
 		resp = fmt.Sprintf("Error reading uploaded form: %v", err)
 		log.Println(resp)
 		w.WriteHeader(http.StatusBadRequest)
@@ -570,8 +580,14 @@ func LoginUser(w http.ResponseWriter, r *http.Request) {
 
 	log.Printf("User: %s, logged in successfully", user.Username)
 
-	user.Password = ""
-	resp = user
+	dbUser, err := auth.getUser(user.Username)
+	if err != nil {
+		resp = fmt.Sprintf("Error getting user: %s", err)
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	dbUser.Password = ""
+	resp = dbUser
 }
 
 func LogoutUser(w http.ResponseWriter, r *http.Request) {
@@ -646,6 +662,10 @@ func ListUsers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	for i := range users {
+		users[i].Password = ""
+	}
+
 	resp = users
 }
 
@@ -665,6 +685,35 @@ func AddUser(w http.ResponseWriter, r *http.Request) {
 
 	user, resp, err := UnmarshallUserJson(body, w)
 	if err != nil {
+		return
+	}
+
+	user.Username = strings.TrimSpace(user.Username)
+	if user.Username == "" || user.Password == "" {
+		resp = "Username and password are required"
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	if user.Role == "" {
+		user.Role = RoleUser
+	}
+	if user.Role != RoleAdmin && user.Role != RoleUser {
+		resp = fmt.Sprintf("Invalid role %q, must be %q or %q", user.Role, RoleAdmin, RoleUser)
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	// never trust client supplied ids/timestamps
+	user.Model = gorm.Model{}
+
+	exists, err := auth.hasUser(user.Username)
+	if err != nil {
+		resp = fmt.Sprintf("Error checking user {%s}: %s", user.Username, err)
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	if exists {
+		resp = fmt.Sprintf("User %s already exists", user.Username)
+		w.WriteHeader(http.StatusConflict)
 		return
 	}
 
@@ -702,10 +751,24 @@ func RemoveUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if self, selfErr := currentUser(r); selfErr == nil && self.Username == user.Username {
+		resp = "You cannot remove your own user"
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+
 	err = auth.deleteUser(user.Username)
 	if err != nil {
 		resp = fmt.Sprintf("Error in removing user {%s}, error: %s", user.Username, err)
 		log.Println(resp)
+		switch {
+		case errors.Is(err, errUserNotFound):
+			w.WriteHeader(http.StatusNotFound)
+		case errors.Is(err, errLastAdmin):
+			w.WriteHeader(http.StatusConflict)
+		default:
+			w.WriteHeader(http.StatusInternalServerError)
+		}
 		return
 	}
 
