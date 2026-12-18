@@ -67,7 +67,7 @@ function anchors(file) {
     if (!anchorCache[file]) {
         const set = new Set();
         let fence = false;
-        for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+        for (const line of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
             if (/^\s*```/.test(line)) { fence = !fence; continue; }
             const m = !fence && /^#{1,6}\s+(.*)$/.exec(line);
             if (m) set.add(slug(m[1]));
