@@ -1,7 +1,8 @@
 {
-	"rcon_pass": "",
+	"rcon_pass": "crUKEVEtEnhVOevRIjhruPEX",
 	"sq_lite_database_file": "sqlite.db",
-	"cookie_encryption_key": "",
+	"cookie_encryption_key": "V0rAXMz3fNt6Bbu/bPoU1H5+mUf3lXswrn9HsTkCe3I=",
 	"settings_file": "server-settings.json",
-	"log_file": "factorio-server-manager.log"
+	"log_file": "factorio-server-manager.log",
+	"secure": false
 }
