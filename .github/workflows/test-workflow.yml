@@ -28,6 +28,8 @@ jobs:
         run: node scripts/check-i18n.js
       - name: Check documentation (settings documented, relative links)
         run: node scripts/check-docs.js
+      - name: Check version strings agree (package.json, lockfile, Dockerfile, CHANGELOG)
+        run: node scripts/check-version.js
       - run: make app/bundle
   test-go:
     strategy:

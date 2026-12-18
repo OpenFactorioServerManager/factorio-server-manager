@@ -22,6 +22,8 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.26'
+      - name: Check the tag matches the version in the repository
+        run: node scripts/check-version.js "$TAG"
       - name: Install mingw-w64
         run: sudo apt-get update && sudo apt-get install -y gcc-multilib g++-multilib gcc-mingw-w64 g++-mingw-w64
       - name: Create release bundles
