@@ -37,6 +37,20 @@ type Flags struct {
 	ModPackDir         string `long:"mod-pack-dir" description:"Directory to store mod packs. Default ./mod_packs" env:"FSM_MODPACK_DIR"`
 }
 
+// Secrets that were shipped in public example configs (or are well known
+// defaults). They give no protection, so they are replaced by random values.
+var publicCookieKeys = map[string]bool{
+	"topsecretkey": true,
+	// conf.json.example of develop after #446 (committed by accident)
+	"V0rAXMz3fNt6Bbu/bPoU1H5+mUf3lXswrn9HsTkCe3I=": true,
+}
+
+var publicRconPasswords = map[string]bool{
+	"factorio_rcon": true,
+	// conf.json.example of develop after #446 (committed by accident)
+	"crUKEVEtEnhVOevRIjhruPEX": true,
+}
+
 // FlexBool is a bool that can be read from JSON as true/false, "true"/"false"
 // or 1/0. It is always written as a plain JSON bool.
 type FlexBool bool
@@ -352,7 +366,7 @@ func (config *Config) updateConfigFile() (map[string]json.RawMessage, error) {
 	// set cookie encryption key, if empty
 	// also set it, if the base64 string is not valid
 	_, base64Err := base64.StdEncoding.DecodeString(conf.CookieEncryptionKey)
-	if conf.CookieEncryptionKey == "" || conf.CookieEncryptionKey == "topsecretkey" || base64Err != nil {
+	if conf.CookieEncryptionKey == "" || publicCookieKeys[conf.CookieEncryptionKey] || base64Err != nil {
 		log.Println("CookieEncryptionKey invalid or empty, create new random one")
 		randomKey := securecookie.GenerateRandomKey(32)
 		conf.CookieEncryptionKey = base64.StdEncoding.EncodeToString(randomKey)
@@ -360,7 +374,7 @@ func (config *Config) updateConfigFile() (map[string]json.RawMessage, error) {
 		resave = true
 	}
 
-	if conf.FactorioRconPass == "" || conf.FactorioRconPass == "factorio_rcon" {
+	if conf.FactorioRconPass == "" || publicRconPasswords[conf.FactorioRconPass] {
 		// password is "factorio" .. change it
 		conf.FactorioRconPass = GenerateRandomPassword()
 

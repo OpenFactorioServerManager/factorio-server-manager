@@ -176,3 +176,31 @@ func TestEmptyConfIsRegenerated(t *testing.T) {
 		}
 	}
 }
+
+func TestPublicSecretsAreReplaced(t *testing.T) {
+	clearEnv(t)
+	const oldKey = "V0rAXMz3fNt6Bbu/bPoU1H5+mUf3lXswrn9HsTkCe3I="
+	const oldPass = "crUKEVEtEnhVOevRIjhruPEX"
+	// two fresh installs from the old (public) example must get distinct secrets
+	var keys, passes []string
+	for i := 0; i < 2; i++ {
+		p := writeConf(t, `{"rcon_pass":"`+oldPass+`","cookie_encryption_key":"`+oldKey+`"}`)
+		if _, err := LoadConfig([]string{"--conf", p, "--dir", t.TempDir()}); err != nil {
+			t.Fatal(err)
+		}
+		var saved Config
+		if err := readJSONFile(p, &saved); err != nil {
+			t.Fatal(err)
+		}
+		keys = append(keys, saved.CookieEncryptionKey)
+		passes = append(passes, saved.FactorioRconPass)
+	}
+	for i := range keys {
+		if keys[i] == oldKey || keys[i] == "" || passes[i] == oldPass || passes[i] == "" {
+			t.Fatalf("public secret kept: %q %q", keys[i], passes[i])
+		}
+	}
+	if keys[0] == keys[1] || passes[0] == passes[1] {
+		t.Fatal("secrets are not unique per install")
+	}
+}
