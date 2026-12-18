@@ -354,6 +354,13 @@ func StartServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if initErr := factorio.InitError(); initErr != nil {
+		resp = fmt.Sprintf("Factorio server is not usable, initialization failed: %s", initErr)
+		log.Println(resp)
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+
 	log.Printf("Starting Factorio server.")
 
 	body, resp, err := ReadRequestBody(w, r)

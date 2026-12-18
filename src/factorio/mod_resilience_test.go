@@ -1,6 +1,9 @@
 package factorio
 
 import (
+	"archive/zip"
+	"bytes"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -10,7 +13,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/OpenFactorioServerManager/factorio-server-manager/bootstrap"
 	"github.com/OpenFactorioServerManager/factorio-server-manager/internal/testenv"
 )
 
@@ -266,4 +271,375 @@ func TestNewFactorioServerBadBinary(t *testing.T) {
 	}
 	SetFactorioServer(Server{Settings: map[string]interface{}{}})
 	initErr = nil
+}
+
+func skipUnlessPermsEnforced(t *testing.T) {
+	t.Helper()
+	if os.Geteuid() == 0 || runtime.GOOS == "windows" {
+		t.Skip("file permissions are not enforced here")
+	}
+}
+
+func TestLoadModPackDuplicateNamesInSubdirs(t *testing.T) {
+	env := testenv.New(t)
+	setupServer(t)
+	os.WriteFile(filepath.Join(env.ModsDir, "old_1.0.0.zip"), makeModZip(t, "old"), 0o644)
+	pack := makePack(t, env, "p", "new1")
+	// same file name in a subdirectory: the walk flattens, the second copy wins
+	sub := filepath.Join(env.ModPackDir, "p", "sub")
+	os.MkdirAll(sub, 0o755)
+	os.WriteFile(filepath.Join(sub, "new1_1.0.0.zip"), makeModZip(t, "new1"), 0o644)
+	if err := pack.LoadModPack(); err != nil {
+		t.Fatalf("duplicate names must not fail after the old mods were removed: %v", err)
+	}
+	if got := strings.Join(dirNames(t, env.ModsDir), ","); got != "mod-list.json,new1_1.0.0.zip" {
+		t.Errorf("mods dir: %s", got)
+	}
+}
+
+func TestLoadModPackKeepsModListJSON(t *testing.T) {
+	env := testenv.New(t)
+	setupServer(t)
+	pack := makePack(t, env, "p", "a")
+	// the pack's own mod-list.json (a disabled mod) must be what ends up in the mods dir
+	os.WriteFile(filepath.Join(env.ModPackDir, "p", "mod-list.json"),
+		[]byte(`{"mods":[{"name":"base","enabled":true},{"name":"a","enabled":false}]}`), 0o644)
+	if err := pack.LoadModPack(); err != nil {
+		t.Fatal(err)
+	}
+	mods, err := NewMods(env.ModsDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range mods.ListInstalledMods().ModsResult {
+		if m.Name == "a" && m.Enabled {
+			t.Error("mod-list.json of the pack was not loaded")
+		}
+	}
+}
+
+func TestLoadModPackMissingModsDir(t *testing.T) {
+	env := testenv.New(t)
+	setupServer(t)
+	pack := makePack(t, env, "p", "a")
+	os.RemoveAll(env.ModsDir)
+	if err := pack.LoadModPack(); err == nil {
+		t.Error("expected an error, and the mods dir must not be created")
+	}
+	if _, err := os.Stat(env.ModsDir); err == nil {
+		t.Error("mods dir was recreated")
+	}
+}
+
+func TestStagingAndTempFilesNotListed(t *testing.T) {
+	env := testenv.New(t)
+	setupServer(t)
+	os.WriteFile(filepath.Join(env.ModsDir, "good_1.0.0.zip"), makeModZip(t, "good"), 0o644)
+	stage := filepath.Join(env.ModsDir, ".modpack-load-123")
+	os.MkdirAll(stage, 0o755)
+	os.WriteFile(filepath.Join(stage, "staged_1.0.0.zip"), makeModZip(t, "staged"), 0o644)
+	mods, err := NewMods(env.ModsDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := mods.ModInfoList.Mods; len(got) != 1 || got[0].Name != "good" {
+		t.Errorf("staged mods leaked into the listing: %+v", got)
+	}
+}
+
+func TestDeleteAllModsPartialFailureRemovesTheRest(t *testing.T) {
+	skipUnlessPermsEnforced(t)
+	env := testenv.New(t)
+	setupServer(t)
+	os.WriteFile(filepath.Join(env.ModsDir, "a_1.0.0.zip"), makeModZip(t, "a"), 0o644)
+	locked := filepath.Join(env.ModsDir, "locked")
+	os.MkdirAll(locked, 0o755)
+	os.WriteFile(filepath.Join(locked, "f"), []byte("x"), 0o644)
+	os.Chmod(locked, 0o555) // cannot unlink the file inside
+	t.Cleanup(func() { os.Chmod(locked, 0o755) })
+	if err := DeleteAllMods(); err == nil {
+		t.Error("expected the error to be reported")
+	}
+	if _, err := os.Stat(filepath.Join(env.ModsDir, "a_1.0.0.zip")); err == nil {
+		t.Error("the other mods must still be removed")
+	}
+}
+
+func TestDeleteAllModsMissingDir(t *testing.T) {
+	env := testenv.New(t)
+	os.RemoveAll(env.ModsDir)
+	if err := DeleteAllMods(); err == nil {
+		t.Error("expected an error")
+	}
+}
+
+// ---- mod-list.json writing
+
+func TestModListWriteIsAtomicAndLeavesNoTempFiles(t *testing.T) {
+	env := testenv.New(t)
+	l := ModSimpleList{Destination: env.ModsDir, Mods: []ModSimple{{"base", true}, {"a", false}}}
+	if err := l.saveModInfoJson(); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(dirNames(t, env.ModsDir), ","); got != "mod-list.json" {
+		t.Errorf("files: %s", got)
+	}
+	data, _ := os.ReadFile(filepath.Join(env.ModsDir, "mod-list.json"))
+	if !strings.Contains(string(data), `"a"`) {
+		t.Errorf("content: %s", data)
+	}
+}
+
+func TestModListWriteFallsBackWhenRenameFails(t *testing.T) {
+	env := testenv.New(t)
+	old := renameFile
+	renameFile = func(string, string) error { return errors.New("device or resource busy") }
+	t.Cleanup(func() { renameFile = old })
+
+	// existing file, e.g. a bind-mounted single file
+	target := filepath.Join(env.ModsDir, "mod-list.json")
+	os.WriteFile(target, []byte("old"), 0o644)
+	l := ModSimpleList{Destination: env.ModsDir, Mods: []ModSimple{{"base", true}, {"b", true}}}
+	if err := l.saveModInfoJson(); err != nil {
+		t.Fatalf("fallback to a direct write failed: %v", err)
+	}
+	data, _ := os.ReadFile(target)
+	if !strings.Contains(string(data), `"b"`) {
+		t.Errorf("content: %s", data)
+	}
+	if got := strings.Join(dirNames(t, env.ModsDir), ","); got != "mod-list.json" {
+		t.Errorf("temp file left behind: %s", got)
+	}
+}
+
+func TestModListWriteErrorCleansUp(t *testing.T) {
+	env := testenv.New(t)
+	l := ModSimpleList{Destination: filepath.Join(env.Dir, "does-not-exist")}
+	if err := l.saveModInfoJson(); err == nil {
+		t.Error("expected an error")
+	}
+}
+
+func TestModListConcurrentReadersAndWriters(t *testing.T) {
+	env := testenv.New(t)
+	setupServer(t)
+	l, err := newModSimpleList(env.ModsDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 5; i++ {
+		if err := l.createMod(fmt.Sprintf("m%d", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			own, err := newModSimpleList(env.ModsDir) // own copy, like each request
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			for j := 0; j < 20; j++ {
+				if i%2 == 0 {
+					if err, _ := own.ToggleMod(fmt.Sprintf("m%d", j%5)); err != nil {
+						t.Error(err)
+						return
+					}
+				} else if _, err := newModSimpleList(env.ModsDir); err != nil {
+					t.Error(err)
+					return
+				}
+			}
+		}(i)
+	}
+	wg.Wait()
+	final, err := newModSimpleList(env.ModsDir)
+	if err != nil {
+		t.Fatalf("mod-list.json corrupted: %v", err)
+	}
+	if len(final.Mods) != 6 { // base + m0..m4
+		t.Errorf("entries lost: %+v", final.Mods)
+	}
+}
+
+func TestSimpleListCreateKeepsDisabledState(t *testing.T) {
+	env := testenv.New(t)
+	stale, _ := newModSimpleList(env.ModsDir) // does not know "a" yet
+	other, _ := newModSimpleList(env.ModsDir)
+	other.createMod("a")
+	other.ToggleMod("a") // user disables it
+	if err := stale.createMod("a"); err != nil {
+		t.Fatal(err)
+	}
+	fresh, _ := newModSimpleList(env.ModsDir)
+	for _, m := range fresh.Mods {
+		if m.Name == "a" && m.Enabled {
+			t.Error("createMod re-enabled a disabled mod")
+		}
+	}
+}
+
+func TestToggleDeleteSeeConcurrentChanges(t *testing.T) {
+	env := testenv.New(t)
+	a, _ := newModSimpleList(env.ModsDir)
+	b, _ := newModSimpleList(env.ModsDir)
+	a.createMod("x")
+	// b was loaded before "x" existed but must still find it
+	if err, _ := b.ToggleMod("x"); err != nil {
+		t.Errorf("stale list could not toggle: %v", err)
+	}
+	if err := b.deleteMod("x"); err != nil {
+		t.Fatal(err)
+	}
+	fresh, _ := newModSimpleList(env.ModsDir)
+	if fresh.CheckModExists("x") {
+		t.Error("delete lost")
+	}
+}
+
+type failingReader struct{ n int }
+
+func (f *failingReader) Read(p []byte) (int, error) {
+	if f.n > 0 {
+		f.n--
+		return copy(p, "partial"), nil
+	}
+	return 0, errors.New("connection reset")
+}
+
+func TestCreateModCopyFailureRemovesPartialFileAndUnlocks(t *testing.T) {
+	env := testenv.New(t)
+	setupServer(t)
+	l := ModInfoList{Destination: env.ModsDir}
+	if err := l.createMod("x", "x_1.0.0.zip", &failingReader{n: 1}); err == nil {
+		t.Fatal("expected an error")
+	}
+	path := filepath.Join(env.ModsDir, "x_1.0.0.zip")
+	if _, err := os.Stat(path); err == nil {
+		t.Error("truncated zip left behind")
+	}
+	done := make(chan struct{})
+	go func() { FileLock.LockW(path); FileLock.Unlock(path); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("file lock was never released")
+	}
+}
+
+// ---- nil-safe walks
+
+func TestModPackReloadWalkErrors(t *testing.T) {
+	env := testenv.New(t)
+	setupServer(t)
+	os.RemoveAll(env.ModPackDir)
+	if _, err := NewModPackMap(); err == nil { // root missing: used to dereference nil FileInfo
+		t.Error("expected an error")
+	}
+}
+
+func TestModPackReloadUnreadableSubdirNoPanic(t *testing.T) {
+	skipUnlessPermsEnforced(t)
+	env := testenv.New(t)
+	setupServer(t)
+	makePack(t, env, "good", "a")
+	locked := filepath.Join(env.ModPackDir, "locked")
+	os.MkdirAll(locked, 0o755)
+	os.Chmod(locked, 0)
+	t.Cleanup(func() { os.Chmod(locked, 0o755) })
+	NewModPackMap() // must not panic; whether it errors is not important
+}
+
+func TestLegacyModpackMigrationWalkErrorNoPanic(t *testing.T) {
+	skipUnlessPermsEnforced(t)
+	env := testenv.New(t)
+	old := filepath.Join(env.Dir, "modpacks")
+	locked := filepath.Join(old, "locked")
+	os.MkdirAll(locked, 0o755)
+	os.Chmod(locked, 0)
+	t.Cleanup(func() { os.Chmod(locked, 0o755) })
+	ModStartUp() // the walk reports the unreadable dir with a non-nil error
+	if _, err := os.Stat(old); err != nil {
+		t.Error("the legacy dir must be kept when migration hit an error")
+	}
+}
+
+func TestLegacyModpackMigration(t *testing.T) {
+	env := testenv.New(t)
+	setupServer(t)
+	old := filepath.Join(env.Dir, "modpacks")
+	os.MkdirAll(old, 0o755)
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	w, _ := zw.Create("good_1.0.0.zip")
+	w.Write(makeModZip(t, "good"))
+	zw.Close()
+	os.WriteFile(filepath.Join(old, "legacy.zip"), buf.Bytes(), 0o644)
+	os.RemoveAll(env.ModPackDir)
+	ModStartUp()
+	if _, err := os.Stat(filepath.Join(env.ModPackDir, "legacy", "good_1.0.0.zip")); err != nil {
+		t.Errorf("legacy pack not migrated: %v", err)
+	}
+	if _, err := os.Stat(old); err == nil {
+		t.Error("legacy dir not removed after success")
+	}
+}
+
+// ---- server init
+
+func TestNewFactorioServerUnexpectedVersionOutput(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a shell script as the factorio binary")
+	}
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "factorio-stub")
+	os.WriteFile(bin, []byte("#!/bin/sh\necho 'not what we expect'\n"), 0o755)
+	if _, err := testenv.Setup(t.TempDir(), "--bin", bin); err != nil {
+		t.Fatal(err)
+	}
+	testenv.Restore(t)
+	conf := bootstrap.GetConfig()
+	os.MkdirAll(filepath.Join(conf.FactorioDir, "data"), 0o755)
+	os.WriteFile(filepath.Join(conf.FactorioDir, "data", "server-settings.example.json"), []byte(`{}`), 0o644)
+	t.Cleanup(func() { SetFactorioServer(Server{Settings: map[string]interface{}{}}); initErr = nil })
+
+	err := NewFactorioServer() // used to index into a nil regexp match
+	if err == nil || !strings.Contains(err.Error(), "unexpected output") {
+		t.Fatalf("err = %v", err)
+	}
+	if InitError() == nil {
+		t.Error("InitError not set")
+	}
+}
+
+func TestNewFactorioServerSuccessClearsInitError(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a shell script as the factorio binary")
+	}
+	bin := filepath.Join(t.TempDir(), "factorio-stub")
+	os.WriteFile(bin, []byte("#!/bin/sh\necho 'Version: 1.1.110 (build 1, linux64, headless)'\n"), 0o755)
+	env, err := testenv.Setup(t.TempDir(), "--bin", bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	testenv.Restore(t)
+	conf := bootstrap.GetConfig()
+	os.MkdirAll(filepath.Join(conf.FactorioBaseModDir), 0o755)
+	os.WriteFile(filepath.Join(conf.FactorioBaseModDir, "info.json"), []byte(`{"name":"base","version":"1.1.110"}`), 0o644)
+	os.MkdirAll(filepath.Join(env.Dir, "data"), 0o755)
+	os.WriteFile(filepath.Join(env.Dir, "data", "server-settings.example.json"), []byte(`{}`), 0o644)
+	initErr = errors.New("stale")
+	t.Cleanup(func() { SetFactorioServer(Server{Settings: map[string]interface{}{}}); initErr = nil })
+	if err := NewFactorioServer(); err != nil {
+		t.Fatal(err)
+	}
+	if InitError() != nil {
+		t.Errorf("InitError = %v", InitError())
+	}
+	if GetFactorioServer().BaseModVersion != "1.1.110" {
+		t.Errorf("server: %+v", GetFactorioServer())
+	}
 }

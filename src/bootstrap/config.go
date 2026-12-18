@@ -324,6 +324,12 @@ func GetConfig() Config {
 	return instantiated
 }
 
+// SetConfig replaces the global config. It exists so tests can restore the
+// config they found after pointing it at a temporary directory.
+func SetConfig(c Config) {
+	instantiated = c
+}
+
 func readJSONFile(path string, v interface{}) error {
 	file, err := os.Open(path)
 	if err != nil {

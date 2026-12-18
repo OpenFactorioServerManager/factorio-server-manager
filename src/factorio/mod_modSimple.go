@@ -15,6 +15,9 @@ import (
 // each other's entries.
 var modListMu sync.Mutex
 
+// renameFile is os.Rename; a variable so tests can simulate a failing rename.
+var renameFile = os.Rename
+
 type ModSimple struct {
 	Name    string `json:"name"`
 	Enabled bool   `json:"enabled"`
@@ -101,7 +104,7 @@ func (modSimpleList *ModSimpleList) saveModInfoJson() error {
 		err = os.Chmod(tmpName, 0664)
 	}
 	if err == nil {
-		err = os.Rename(tmpName, target)
+		err = renameFile(tmpName, target)
 		if err != nil {
 			// e.g. mod-list.json is a bind-mounted file or symlink: write it in place
 			err = ioutil.WriteFile(target, newJson, 0664)

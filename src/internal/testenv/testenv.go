@@ -20,7 +20,7 @@ type Env struct {
 }
 
 // Setup creates the layout below dir and initializes bootstrap's global config for it.
-func Setup(dir string) (*Env, error) {
+func Setup(dir string, extraArgs ...string) (*Env, error) {
 	e := &Env{
 		Dir:        dir,
 		SavesDir:   filepath.Join(dir, "saves"),
@@ -44,14 +44,23 @@ func Setup(dir string) (*Env, error) {
 	if err := os.WriteFile(conf, confJSON, 0o644); err != nil {
 		return nil, err
 	}
-	bootstrap.NewConfig([]string{"--dir", dir, "--conf", conf, "--mod-pack-dir", e.ModPackDir})
+	bootstrap.NewConfig(append([]string{"--dir", dir, "--conf", conf, "--mod-pack-dir", e.ModPackDir}, extraArgs...))
 	return e, nil
+}
+
+// Restore registers a cleanup that puts the global config back to what it is now,
+// so a test that calls Setup does not leave later tests with a deleted temp dir.
+func Restore(t *testing.T) {
+	t.Helper()
+	old := bootstrap.GetConfig()
+	t.Cleanup(func() { bootstrap.SetConfig(old) })
 }
 
 // New is Setup in t.TempDir(), also changing into it for the test (the portal
 // credentials file is cwd relative).
 func New(t *testing.T) *Env {
 	t.Helper()
+	Restore(t)
 	e, err := Setup(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

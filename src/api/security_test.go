@@ -40,6 +40,7 @@ type secEnv struct {
 
 func newSecEnv(t *testing.T) *secEnv {
 	t.Helper()
+	testenv.Restore(t)
 	env, err := testenv.Setup(t.TempDir())
 	require.NoError(t, err)
 	factorio.SetFactorioServer(factorio.Server{Version: factorio.Version{1, 1, 6, 0}, BaseModVersion: "1.1.6"})
