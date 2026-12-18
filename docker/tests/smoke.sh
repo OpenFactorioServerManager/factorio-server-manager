@@ -16,7 +16,7 @@ FAILS=0
 CONTAINERS=()
 
 cleanup() {
-    for c in "${CONTAINERS[@]}"; do $CLI rm -f -v -t 5 "$c" >/dev/null 2>&1; done
+    for c in "${CONTAINERS[@]}"; do $CLI rm -f -v "$c" >/dev/null 2>&1; done
     $CLI volume rm -f $DATA $GAME >/dev/null 2>&1
     rm -f "$JAR"
 }
@@ -30,7 +30,7 @@ run() { # run NAME ARGS... (detached)
     CONTAINERS+=("$name")
     $CLI run -d --name "$name" "$@" >/dev/null
 }
-drop() { $CLI rm -f -v -t 10 "$PFX-$1" >/dev/null; }
+drop() { $CLI rm -f -v "$PFX-$1" >/dev/null; }
 wait_http() { for _ in $(seq 1 90); do curl -s -o /dev/null "$URL/" && return 0; sleep 2; done; return 1; }
 logs() { $CLI logs "$PFX-$1" 2>&1; }
 login() { curl -s -c "$JAR" -o /dev/null -w '%{http_code}' -d "{\"username\":\"admin\",\"password\":\"$1\"}" "$URL/api/login"; }
