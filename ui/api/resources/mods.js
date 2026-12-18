@@ -21,9 +21,10 @@ const mods = {
         const response = await client.post('/api/mods/update/all', mods.map(({modName, downloadUrl, fileName}) => ({modName, downloadUrl, fileName})))
         return response.data;
     },
-    upload: async file => {
+    // accepts one file or a list of files; the answer has one entry per file in `results`
+    upload: async files => {
         let formData = new FormData();
-        formData.append("mod_file", file);
+        (files instanceof File ? [files] : Array.from(files)).forEach(file => formData.append("mod_file", file));
 
         const response = await client.post('/api/mods/upload', formData, {
             headers: {

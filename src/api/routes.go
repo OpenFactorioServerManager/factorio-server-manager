@@ -154,6 +154,12 @@ var apiRoutes = Routes{
 		UploadSave,
 		false,
 	}, {
+		"CopySave",
+		"POST",
+		"/saves/copy",
+		CopySaveHandler,
+		false,
+	}, {
 		"RemoveSave",
 		"GET",
 		"/saves/rm/{save}",

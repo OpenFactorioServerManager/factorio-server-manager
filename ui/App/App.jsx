@@ -18,6 +18,7 @@ import Help from "./views/Help";
 import socket from "../api/socket";
 import Panel from "./components/Panel";
 import {Flash} from "./components/Flash";
+import ProgressIndicator from "./components/ProgressIndicator";
 
 
 const App = () => {
@@ -37,7 +38,10 @@ const App = () => {
 
             setServerStatus(await server.status());
 
+            // the socket may not be connected yet (it is refused before login):
+            // the subscription is remembered and sent as soon as it connects
             socket.emit('server status subscribe');
+            socket.removeAllListeners('server_status');
             socket.on('server_status', status => {
                 setServerStatus(JSON.parse(status));
             });
@@ -101,6 +105,7 @@ const App = () => {
 
     return (
         <BrowserRouter>
+            <ProgressIndicator/>
             <Routes>
                 <Route path="login" element={<Login handleLogin={handleAuthenticationStatus}/>}/>
 

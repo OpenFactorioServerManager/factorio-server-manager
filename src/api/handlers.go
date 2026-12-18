@@ -229,6 +229,40 @@ func UploadSave(w http.ResponseWriter, r *http.Request) {
 	resp = "Uploading files successful"
 }
 
+// CopySaveHandler copies a save (e.g. an autosave) to a new name.
+func CopySaveHandler(w http.ResponseWriter, r *http.Request) {
+	var resp interface{}
+	defer func() {
+		WriteResponse(w, resp)
+	}()
+	w.Header().Set("Content-Type", "application/json;charset=UTF-8")
+
+	var data struct {
+		Source string `json:"source"`
+		Target string `json:"target"`
+	}
+	resp, err := ReadFromRequestBody(w, r, &data)
+	if err != nil {
+		return
+	}
+
+	name, err := factorio.CopySave(data.Source, data.Target)
+	switch {
+	case err == nil:
+		resp = fmt.Sprintf("Copied save %s to %s", data.Source, name)
+	case errors.Is(err, factorio.ErrSaveExists):
+		resp = fmt.Sprintf("Error copying save: %s", err)
+		w.WriteHeader(http.StatusConflict)
+	case errors.Is(err, factorio.ErrSaveNotFound):
+		resp = fmt.Sprintf("Error copying save {%s}: %s", data.Source, err)
+		w.WriteHeader(http.StatusNotFound)
+	default:
+		resp = fmt.Sprintf("Error copying save: %s", err)
+		log.Println(resp)
+		w.WriteHeader(statusForError(err, http.StatusInternalServerError))
+	}
+}
+
 // Deletes provided save
 func RemoveSave(w http.ResponseWriter, r *http.Request) {
 	var err error

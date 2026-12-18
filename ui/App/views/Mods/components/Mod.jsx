@@ -66,6 +66,7 @@ const Mod = ({mod, factorioVersion, toggleMod, deleteMod, updateMod, addUpdatabl
     return (
         <tr className="py-1">
             <td className="pr-4">{mod.title}</td>
+            <td className="pr-4" data-testid="mod-author">{mod.author}</td>
             <td className="pr-4">
                 {
                     disabled

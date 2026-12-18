@@ -9,6 +9,7 @@ const ModList = ({mods, factorioVersion, updateMod, toggleMod, deleteMod, addUpd
             <thead>
             <tr className="text-left py-1">
                 <th>Name</th>
+                <th>Author</th>
                 <th>Enabled</th>
                 <th>Compatibility</th>
                 <th>Mod Version</th>
