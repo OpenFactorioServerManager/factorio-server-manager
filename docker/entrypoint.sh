@@ -115,10 +115,15 @@ fix_ownership() {
         mkdir -p "$d"
         if [ "$(stat -c %u:%g "$d")" != "$PUID:$PGID" ]; then
             log "chown -R $PUID:$PGID $d"
-            chown -R "$PUID:$PGID" "$d"
+            chown -R "$PUID:$PGID" "$d" || { log "ERROR: cannot chown $d to $PUID:$PGID (read-only or squashed mount?)"; exit 1; }
         fi
     done
     mkdir -p $FACTORIO_DIR
+    # An install made by root must become writable too, so updating Factorio works as the user.
+    if [ -d $FACTORIO_DIR/data ] && [ "$(stat -c %u:%g $FACTORIO_DIR/data)" != "$PUID:$PGID" ]; then
+        log "chown -R $PUID:$PGID $FACTORIO_DIR (game files)"
+        chown -R "$PUID:$PGID" $FACTORIO_DIR || { log "ERROR: cannot chown $FACTORIO_DIR"; exit 1; }
+    fi
     chown "$PUID:$PGID" $FACTORIO_DIR
     find $FACTORIO_DIR -maxdepth 1 -type f -exec chown "$PUID:$PGID" {} +
     chown "$PUID:$PGID" /opt/fsm

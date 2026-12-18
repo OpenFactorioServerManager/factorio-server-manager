@@ -5,7 +5,6 @@ FROM ${BASE_IMAGE}
 ENV FACTORIO_VERSION=stable \
     RCON_PASS=""
 
-
 # Data lives in volumes you map yourself (see docker/README.md); no VOLUME instructions on
 # purpose: they create anonymous volumes when unmapped and hide where data is stored.
 EXPOSE 80/tcp 34197/udp

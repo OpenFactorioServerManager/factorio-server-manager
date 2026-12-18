@@ -42,6 +42,8 @@ See the "Configuration" section of the main README for the full list.
 
 ### Persistent data (important)
 
+**Upgrade note:** older images declared `VOLUME`s, so setups that never mapped `/opt/fsm-data` silently used an anonymous volume. Map `/opt/fsm-data` (and the others below) to a named volume or host directory *before* upgrading, otherwise the old anonymous volume is no longer attached.
+
 The image declares **no** `VOLUME`s, so you must map these paths yourself (the compose files already do):
 
 | Path in container | Contents |
@@ -67,7 +69,8 @@ Values you already set in `conf.json` are kept.
 By default the container runs as root, as before. Set `PUID` (and optionally `PGID`, default = `PUID`) to run the
 manager and Factorio as that user, e.g. `-e PUID=1000 -e PGID=1000`. On start the entrypoint changes the owner of
 `/opt/fsm-data`, `/opt/factorio/saves|mods|config` (recursively, only if the top directory is owned by someone else) and
-the top level of `/opt/factorio`, then drops privileges. Mounted host directories must be writable for that user.
+`/opt/factorio` (the game files too, once, if they were installed by root), then drops privileges. Startup fails if the chown is not possible.
+Requires the `SETPCAP`/`NET_BIND_SERVICE` defaults (don't `cap_drop: ALL`) for port 80. Mounted host directories must be writable for that user.
 The default port 80 still works (the `NET_BIND_SERVICE` capability is kept); you can also use `FSM_PORT`.
 
 ### Built-in HTTPS
