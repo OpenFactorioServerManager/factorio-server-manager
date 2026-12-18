@@ -1,10 +1,11 @@
-FROM alpine:latest as build
+# Go >= 1.26 is required by go.mod; Node >= 20.19 by the frontend toolchain.
+ARG GO_IMAGE=golang:1.26-alpine
+FROM ${GO_IMAGE} as build
 
-RUN apk add --no-cache git make musl-dev go nodejs npm zip mingw-w64-gcc
+RUN apk add --no-cache git make musl-dev nodejs npm zip mingw-w64-gcc \
+ && go version && node --version \
+ && node -e 'const [a,b]=process.versions.node.split(".").map(Number); if (a<20 || (a==20 && b<19)) { console.error("Node >= 20.19 required, got "+process.version); process.exit(1) }'
 
-ENV GOROOT /usr/lib/go
-ENV GOPATH /go
-ENV PATH /go/bin:$PATH
 ENV FACTORIO_ROOT /go/src/factorio-server-manager
 
 COPY docker/build-release.sh /usr/local/bin/build-release.sh
