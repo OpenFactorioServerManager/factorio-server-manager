@@ -20,8 +20,8 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v2
-      - uses: actions/setup-node@v2
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - name: Check UI translations (missing keys)
@@ -35,9 +35,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     name: test-go ${{ matrix.go }} (${{ matrix.os }})
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v4
       - name: Setup go
-        uses: actions/setup-go@v2
+        uses: actions/setup-go@v5
         with:
           go-version: ${{ matrix.go }}
       # tests save generated secrets into their config: never use the tracked example directly
@@ -55,6 +55,7 @@ jobs:
             go test ./... -v
           fi
       - if: contains(matrix.os, 'windows')
+        shell: pwsh
         run: |
           cd src
           if ([Environment]::GetEnvironmentVariable('factorio_password', 'Machine')) {
@@ -67,7 +68,7 @@ jobs:
   test-docker-entrypoint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v4
       - name: Install jq
         run: sudo apt-get install -y jq
       - name: Unit tests for docker/entrypoint.sh and the image definition
@@ -75,12 +76,12 @@ jobs:
   test-docker-smoke:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v2
-      - uses: actions/setup-node@v2
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - name: Setup go
-        uses: actions/setup-go@v2
+        uses: actions/setup-go@v5
         with:
           go-version: '1.26'
       - run: make build; cp build/factorio-server-manager-linux.zip docker/factorio-server-manager-linux.zip
@@ -88,30 +89,39 @@ jobs:
         run: docker build -f docker/Dockerfile-local -t fsm-smoke:ci docker/
       - name: Container smoke test (persistence, TZ, PUID/PGID, volume warning)
         run: bash docker/tests/smoke.sh fsm-smoke:ci
-  docker-push:
-    needs:  [test-npm, test-go, test-docker-entrypoint]
+  actionlint:
     runs-on: ubuntu-latest
-    if: github.event_name == 'push' && github.ref != 'refs/heads/master'
     steps:
-      - uses: actions/checkout@v2
-      - uses: rlespinasse/github-slug-action@v3.x
-      - uses: actions/setup-node@v2
+      - uses: actions/checkout@v4
+      - name: Lint workflows
+        run: |
+          bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.7/scripts/download-actionlint.bash) 1.7.7
+          ./actionlint -color
+  # Only pushes to develop publish an image (ofsm/ofsm:develop). Other branches and PRs never push.
+  # Release images (latest + version) are published by create-release-workflow.yml on tag push.
+  docker-push:
+    needs: [test-npm, test-go, test-docker-entrypoint, actionlint]
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - uses: actions/setup-go@v2
+      - uses: actions/setup-go@v5
         with:
           go-version: '1.26'
-      - uses: docker/setup-buildx-action@v1
+      - uses: docker/setup-buildx-action@v3
       - name: Login to dockerhub
-        uses: docker/login-action@v1
+        uses: docker/login-action@v3
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
       - run: make build; cp build/factorio-server-manager-linux.zip docker/factorio-server-manager-linux.zip
       - id: docker_build
-        uses: docker/build-push-action@v2
+        uses: docker/build-push-action@v6
         with:
           context: ./docker/
           file: ./docker/Dockerfile-local
           push: true
-          tags: ofsm/ofsm:${{ env.GITHUB_REF_SLUG }}
+          tags: ofsm/ofsm:develop
