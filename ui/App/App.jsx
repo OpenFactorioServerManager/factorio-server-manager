@@ -1,4 +1,5 @@
 import React, {useCallback, useEffect, useState} from 'react';
+import {Trans, useTranslation} from "react-i18next";
 
 import user from "../api/resources/user";
 import Login from "./views/Login";
@@ -22,6 +23,8 @@ import ProgressIndicator from "./components/ProgressIndicator";
 
 
 const App = () => {
+
+    const {t} = useTranslation();
 
     const [isAuthenticated, setIsAuthenticated] = useState(false);
     const [serverStatus, setServerStatus] = useState(null);
@@ -90,12 +93,12 @@ const App = () => {
         return (
             <div className="h-screen overflow-hidden flex items-center justify-center bg-black">
                 <Panel
-                    title="Authentication by reverse proxy"
+                    title={t("proxy.title")}
                     content={
                         <p className="text-white max-w-md" id="proxy-error">
-                            Your reverse proxy did not send the <code>{proxyError.header}</code> header
-                            {proxyError.reason === "untrusted_peer" ? " from a trusted address" : ""} — check
-                            {" "}<code>proxy_auth_header</code> / <code>proxy_trusted_cidrs</code>.
+                            {proxyError.reason === "untrusted_peer"
+                                ? <Trans i18nKey="proxy.untrusted_peer" values={{header: proxyError.header}} components={{code: <code/>}}/>
+                                : <Trans i18nKey="proxy.missing_header" values={{header: proxyError.header}} components={{code: <code/>}}/>}
                         </p>
                     }
                 />

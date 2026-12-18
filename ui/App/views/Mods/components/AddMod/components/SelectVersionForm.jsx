@@ -19,14 +19,14 @@ const SelectVersionForm = ({releases, isOpen, close, install}) => {
     return (
         <Modal
             isOpen={isOpen}
-            title="Select Version"
+            title={t("mods.add_mod.select_version")}
             content={
                 <div className="h-64 overflow-y-auto">
                     <table className="w-full">
                         <thead>
                         <tr className="text-left py-1">
                             <th>{t("mods.add_mod.version")}</th>
-                            <th>{t("mods.add_mod.vompatibility")}</th>
+                            <th>{t("mods.add_mod.compatibility")}</th>
                             <th>{t("actions")}</th>
                         </tr>
                         </thead>

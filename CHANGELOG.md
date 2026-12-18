@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Save the running game under a new name from the Saves page (RCON `/server-save`)
 - The last used game bind address and port are remembered in `conf.json` and prefilled in the Controls form; `--game-port` sets the default port and `--game-port-lock` fixes it - supersedes #356, thanks to @karlh5926
 - Optional automatic restart after a crash (`--auto-restart`) with exponential backoff and a maximum number of attempts
+- Translatable web UI (i18next): English and Russian, the language is chosen in the sidebar (or on the login page) and remembered in the browser; `npm run test:i18n` checks the translation files for missing keys - thanks to @Nawot
 ### Fixed
 - The game is started with `--mod-directory`, so a custom mods directory works
 - Windows: stopping the server no longer kills the game while it is still writing the save

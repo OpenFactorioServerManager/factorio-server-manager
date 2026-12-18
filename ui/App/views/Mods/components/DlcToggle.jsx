@@ -2,10 +2,12 @@ import React, {useEffect, useState} from "react";
 import modsResource from "../../../../api/resources/mods";
 import Panel from "../../../components/Panel";
 import Button from "../../../components/Button";
+import {useTranslation} from "react-i18next";
 
 // Switches between vanilla and Space Age (space-age, quality and elevated-rails
 // in mod-list.json). Not shown for Factorio versions without the DLC.
 const DlcToggle = ({disabled = false, reloadKey}) => {
+    const {t} = useTranslation();
     const [state, setState] = useState(null);
     const [isLoading, setIsLoading] = useState(false);
 
@@ -27,21 +29,21 @@ const DlcToggle = ({disabled = false, reloadKey}) => {
 
     return (
         <Panel
-            title="Game content"
+            title={t("mods.dlc.title")}
             className="mb-6"
             content={
                 <div className="flex items-center" data-testid="dlc-toggle">
                     <span className="mr-4">
-                        Running: <strong data-testid="dlc-state">{state.space_age ? "Space Age" : "Vanilla"}</strong>
+                        {t("mods.dlc.running")}: <strong data-testid="dlc-state">{state.space_age ? t("mods.dlc.space_age") : t("mods.dlc.vanilla")}</strong>
                         <span className="text-gray-500 ml-2 text-sm">
                             {state.space_age
-                                ? "space-age, quality and elevated-rails are enabled"
-                                : "space-age, quality and elevated-rails are disabled"}
+                                ? t("mods.dlc.enabled_hint")
+                                : t("mods.dlc.disabled_hint")}
                         </span>
                     </span>
                     <Button size="sm" isLoading={isLoading} isDisabled={disabled}
                             onClick={() => change(!state.space_age)}>
-                        {state.space_age ? "Switch to Vanilla" : "Switch to Space Age"}
+                        {state.space_age ? t("mods.dlc.switch_to_vanilla") : t("mods.dlc.switch_to_space_age")}
                     </Button>
                 </div>
             }

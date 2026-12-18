@@ -1,6 +1,7 @@
 import React, {useEffect, useState} from "react";
 import Modal from "../../../components/Modal";
 import Button from "../../../components/Button";
+import {useTranslation} from "react-i18next";
 import savesResource from "../../../../api/resources/saves";
 
 const suggestName = name => {
@@ -10,6 +11,7 @@ const suggestName = name => {
 
 // Asks for a name and copies the save (e.g. an autosave) to it
 const CopySaveDialog = ({save, close, onSuccess}) => {
+    const {t} = useTranslation();
     const [name, setName] = useState("");
     const [isLoading, setIsLoading] = useState(false);
 
@@ -32,7 +34,7 @@ const CopySaveDialog = ({save, close, onSuccess}) => {
     return (
         <Modal
             isOpen={!!save}
-            title="Copy Save"
+            title={t("saves.copy_save")}
             content={
                 <form onSubmit={e => {
                     e.preventDefault();
@@ -40,7 +42,7 @@ const CopySaveDialog = ({save, close, onSuccess}) => {
                         copy();
                     }
                 }}>
-                    <p className="mb-2">Copy "{save?.name}" to a new save:</p>
+                    <p className="mb-2">{t("saves.copy_prompt", {name: save?.name})}</p>
                     <input
                         className="shadow appearance-none border w-full py-2 px-3 text-black"
                         data-testid="copy-save-name"
@@ -52,9 +54,9 @@ const CopySaveDialog = ({save, close, onSuccess}) => {
             }
             actions={
                 <>
-                    <Button size="sm" type="danger" className="mr-2" onClick={close}>Cancel</Button>
+                    <Button size="sm" type="danger" className="mr-2" onClick={close}>{t("cancel")}</Button>
                     <Button size="sm" type="success" isLoading={isLoading} isDisabled={name.trim() === ""}
-                            onClick={copy}>Copy</Button>
+                            onClick={copy}>{t("saves.copy")}</Button>
                 </>
             }
         />

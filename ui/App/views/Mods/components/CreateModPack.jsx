@@ -30,7 +30,7 @@ const CreateModPack = ({onSuccess}) => {
 
     return <>
         <Button size="sm" onClick={() => setIsOpen(true)}>{t("mods.add_modpack_with_current_mods")}</Button>
-        <Modal title="Create Mod Pack" isOpen={isOpen} content={
+        <Modal title={t("mods.create_modpack")} isOpen={isOpen} content={
             <form onSubmit={handleSubmit(createModPack)}>
                 <div className="mb-4">
                     <Label text={t("name")} htmlFor="name"/>

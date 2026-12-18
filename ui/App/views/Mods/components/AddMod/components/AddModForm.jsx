@@ -12,8 +12,9 @@ import SelectVersionForm from "./SelectVersionForm";
 import { useTranslation } from "react-i18next";
 
 const LinkModPortal = () => {
-    return <a href="https://mods.factorio.com" target="_blank" className="px-2 text-blue hover:text-blue-light">Mod
-        Portal <FontAwesomeIcon icon={faExternalLinkAlt}/></a>
+    const { t } = useTranslation();
+
+    return <a href="https://mods.factorio.com" target="_blank" className="px-2 text-blue hover:text-blue-light">{t("mods.add_mod.mod_portal")} <FontAwesomeIcon icon={faExternalLinkAlt}/></a>
 }
 
 const AddModForm = ({setIsFactorioAuthenticated, fuse, refetchInstalledMods}) => {
@@ -70,7 +71,7 @@ const AddModForm = ({setIsFactorioAuthenticated, fuse, refetchInstalledMods}) =>
     const install = async release => {
         const modName = selectedMod.item.name;
         return trackProgress(
-            `Installing ${modName} ${release.version ?? ""}`.trim(),
+            t("mods.add_mod.installing", {name: `${modName} ${release.version ?? ""}`.trim()}),
             modsResource.portal.install(release.download_url, release.file_name, modName)
         ).then(refetchInstalledMods)
     }
@@ -107,7 +108,7 @@ const AddModForm = ({setIsFactorioAuthenticated, fuse, refetchInstalledMods}) =>
         <form onSubmit={handleSubmit(openSelectVersionModal)}>
             <SelectVersionForm isOpen={isModalOpen} releases={releases} install={install} close={() => setIsModalOpen(false)}/>
             <div className="mb-4 relative" >
-                <Label text="Mod" htmlFor="mod"/>
+                <Label text={t("mods.add_mod.mod")} htmlFor="mod"/>
                 { typeof fuse !== "undefined"
                     ? <Input register={register('mod',{required: true})} hasAutoComplete={false} onKeyDown={handleKeyDown}/>
                     : <div className="border border-gray-medium w-full py-2 px-3 text-white">

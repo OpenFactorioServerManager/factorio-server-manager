@@ -1,4 +1,4 @@
-import React, {useEffect} from 'react';
+import React, {useEffect, useState} from 'react';
 import {useForm} from "react-hook-form";
 import user from "../../api/resources/user";
 import Button from "../components/Button";
@@ -8,11 +8,14 @@ import Input from "../components/Input";
 import Label from "../components/Label";
 import {Flash} from "../components/Flash";
 import Error from "../components/Error";
+import ChangeLangDialog from "../components/ChangeLangDialog";
 import { useTranslation } from "react-i18next";
 
 const Login = ({handleLogin}) => {
 
-    const { t, i18n } = useTranslation();
+    const { t } = useTranslation();
+
+    const [isChangingLang, setIsChangingLang] = useState(false);
 
     const {register, handleSubmit, formState: { errors }} = useForm();
     const navigate = useNavigate();
@@ -51,7 +54,7 @@ const Login = ({handleLogin}) => {
                     <form onSubmit={handleSubmit(onSubmit)}>
                         <div className="mb-4">
                             <Label text={t("username")} htmlFor="username"/>
-                            <Input register={register('username', {required: true})} placeholder="Username"/>
+                            <Input register={register('username', {required: true})} placeholder={t("username")}/>
                             <Error error={errors.username} message={t("login.username_error_message")}/>
                         </div>
                         <div className="mb-6">
@@ -66,9 +69,13 @@ const Login = ({handleLogin}) => {
                         <div className="text-center">
                             <Button type="success" className="w-full" isSubmit={true}>{t("login.sign_in")}</Button>
                         </div>
+                        <div className="text-center mt-4">
+                            <Button size="sm" onClick={() => setIsChangingLang(true)}>{t("lang")}</Button>
+                        </div>
                     </form>
                 }
             />
+            <ChangeLangDialog isOpen={isChangingLang} close={() => setIsChangingLang(false)}/>
             <Flash/>
         </div>
     );
