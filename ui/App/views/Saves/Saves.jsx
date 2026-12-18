@@ -4,11 +4,13 @@ import Panel from "../../components/Panel";
 import CreateSaveForm from "./components/CreateSaveForm";
 import UploadSaveForm from "./components/UploadSaveForm";
 import {FontAwesomeIcon} from "@fortawesome/react-fontawesome";
-import {faDownload, faTrashAlt} from "@fortawesome/free-solid-svg-icons";
+import CopySaveDialog from "./components/CopySaveDialog";
+import {faCopy, faDownload, faTrashAlt} from "@fortawesome/free-solid-svg-icons";
 
 const Saves = ({serverStatus}) => {
 
     const [saves, setSaves] = useState([]);
+    const [saveToCopy, setSaveToCopy] = useState(null);
 
     const updateList = () => {
         savesResource.list()
@@ -62,7 +64,7 @@ const Saves = ({serverStatus}) => {
                             <thead>
                             <tr className="text-left py-1">
                                 <th>Name</th>
-                                <th>Last Modified At</th>
+                                <th>Last Modified At (newest first)</th>
                                 <th>Size</th>
                                 <th>Actions</th>
                             </tr>
@@ -79,6 +81,10 @@ const Saves = ({serverStatus}) => {
                                                 className="text-gray-light cursor-pointer hover:text-orange"
                                                 icon={faDownload}/>
                                         </a>
+                                        <FontAwesomeIcon
+                                            title="Copy"
+                                            className="text-gray-light cursor-pointer hover:text-orange mr-2"
+                                            onClick={() => setSaveToCopy(save)} icon={faCopy}/>
                                         <FontAwesomeIcon className="text-red cursor-pointer hover:text-red-light mr-2"
                                                          onClick={() => deleteSave(save)} icon={faTrashAlt}/>
                                     </td>
@@ -89,6 +95,7 @@ const Saves = ({serverStatus}) => {
                     </div>
                 }
             />
+            <CopySaveDialog save={saveToCopy} close={() => setSaveToCopy(null)} onSuccess={updateList}/>
         </>
     )
 }

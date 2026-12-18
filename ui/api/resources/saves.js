@@ -13,6 +13,10 @@ export default {
         const response = await client.get(`/api/saves/rm/${save.name}`);
         return response.data;
     },
+    copy: async (source, target) => {
+        const response = await client.post('/api/saves/copy', {source, target});
+        return response.data;
+    },
     create: async (name) => {
         const response = await client.get(`/api/saves/create/${name}`);
         return response.data;

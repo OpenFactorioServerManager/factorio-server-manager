@@ -8,6 +8,7 @@ import modResource from "../../../../api/resources/mods";
 import FactorioLogin from "./AddMod/components/FactorioLogin";
 import ConfirmDialog from "../../../components/ConfirmDialog";
 import {errorMessage} from "../../../../api/client";
+import {trackProgress} from "../../../../progress";
 
 const statusStyle = {
     installed: "text-green",
@@ -76,7 +77,9 @@ const LoadMods = ({refreshMods}) => {
         setLoadModsData(data);
     }
 
-    const loadMods = async data => {
+    const loadMods = data => trackProgress(`Loading mods from save ${data.save}`, loadModsFromSave(data));
+
+    const loadModsFromSave = async data => {
         setLoadResult(undefined);
         try {
             // the global error flash already tells what went wrong, so failures just end the loading state

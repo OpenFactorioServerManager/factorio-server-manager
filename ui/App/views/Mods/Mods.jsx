@@ -13,6 +13,7 @@ import CreateModPack from "./components/CreateModPack";
 import ModPack from "./components/ModPack";
 import ModList from "./components/ModList";
 import DlcToggle from "./components/DlcToggle";
+import {trackProgress} from "../../../progress";
 
 const Mods = ({serverStatus}) => {
 
@@ -52,7 +53,7 @@ const Mods = ({serverStatus}) => {
         setIsUpdatingAllMods(true);
 
         // the server updates them one after another, so mod-list.json stays consistent
-        modsResource.updateAll(updatableMods)
+        trackProgress(`Updating ${updatableMods.length} mod(s)`, modsResource.updateAll(updatableMods))
             .then(results => {
                 const failed = results.filter(result => !result.success);
                 if (failed.length > 0) {
@@ -107,8 +108,7 @@ const Mods = ({serverStatus}) => {
     }
 
     const updateMod = version => {
-        return modsResource
-            .update(version)
+        return trackProgress(`Updating ${version.modName}`, modsResource.update(version))
             .then(fetchInstalledMods)
     }
 
