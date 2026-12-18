@@ -3,8 +3,10 @@ package api
 import (
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
+	"strings"
 
 	"github.com/OpenFactorioServerManager/factorio-server-manager/bootstrap"
 	"github.com/glebarez/sqlite"
@@ -14,6 +16,40 @@ import (
 )
 
 type User bootstrap.User
+
+// ErrUserExists is returned when a user with the same username already exists.
+var ErrUserExists = errors.New("a user with this username already exists")
+
+// renameDuplicateUsers makes usernames unique before the unique index is
+// created. Older versions had no working unique index, so duplicates may exist.
+// For each duplicated username the oldest row keeps its name; later rows are
+// renamed to "<name>_duplicate_<id>" (no user is deleted) and a warning is logged.
+// Soft-deleted rows are purged, as they would otherwise block reuse of the name.
+func renameDuplicateUsers(db *gorm.DB) error {
+	if !db.Migrator().HasTable(&User{}) {
+		return nil
+	}
+	if err := db.Unscoped().Where("deleted_at IS NOT NULL").Delete(&User{}).Error; err != nil {
+		return err
+	}
+	var users []User
+	if err := db.Order("id asc").Find(&users).Error; err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	for _, u := range users {
+		if !seen[u.Username] {
+			seen[u.Username] = true
+			continue
+		}
+		newName := fmt.Sprintf("%s_duplicate_%d", u.Username, u.ID)
+		log.Printf("WARNING: duplicate username %q (user id %d) renamed to %q; please review or remove this user", u.Username, u.ID, newName)
+		if err := db.Model(&User{}).Where("id = ?", u.ID).Update("username", newName).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 type Auth struct {
 	db *gorm.DB
@@ -43,6 +79,12 @@ func SetupAuth() {
 	auth.db, err = gorm.Open(sqlite.Open(config.SQLiteDatabaseFile), nil)
 	if err != nil {
 		log.Printf("Error opening sqlite or gorm database: %s", err)
+		panic(err)
+	}
+
+	err = renameDuplicateUsers(auth.db)
+	if err != nil {
+		log.Printf("Error resolving duplicate usernames: %s", err)
 		panic(err)
 	}
 
@@ -118,7 +160,7 @@ func (a *Auth) deleteUser(username string) error {
 		}
 	}
 
-	result := a.db.Model(&User{}).Where(&User{Username: username}).Delete(&User{})
+	result := a.db.Model(&User{}).Where(&User{Username: username}).Unscoped().Delete(&User{})
 	if result.Error != nil {
 		log.Printf("Error deleting user from database: %s", result.Error)
 		return result.Error
@@ -170,6 +212,9 @@ func (a *Auth) addUser(user User) error {
 	// add user to db
 	result := a.db.Create(&user)
 	if result.Error != nil {
+		if errors.Is(result.Error, gorm.ErrDuplicatedKey) || strings.Contains(result.Error.Error(), "UNIQUE constraint failed") {
+			return ErrUserExists
+		}
 		log.Printf("Error creating user in database: %s", result.Error)
 		return result.Error
 	}
