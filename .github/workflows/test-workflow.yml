@@ -26,6 +26,8 @@ jobs:
           node-version: '22'
       - name: Check UI translations (missing keys)
         run: node scripts/check-i18n.js
+      - name: Check documentation (settings documented, relative links)
+        run: node scripts/check-docs.js
       - run: make app/bundle
   test-go:
     strategy:

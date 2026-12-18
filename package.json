@@ -11,8 +11,9 @@
     "build": "npm run production",
     "prod": "npm run production",
     "production": "cross-env NODE_ENV=production webpack --config=webpack.config.js --mode=production --progress",
-    "test": "npm run test:i18n",
-    "test:i18n": "node scripts/check-i18n.js"
+    "test": "npm run test:i18n && npm run test:docs",
+    "test:i18n": "node scripts/check-i18n.js",
+    "test:docs": "node scripts/check-docs.js"
   },
   "repository": {
     "type": "git",
