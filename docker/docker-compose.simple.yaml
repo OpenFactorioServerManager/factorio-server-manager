@@ -7,6 +7,10 @@ services:
     environment:
       - "FACTORIO_VERSION=stable"
       - "RCON_PASS"
+      #- "TZ=America/Toronto"
+      # Optional: run as a non-root user (see docker/README.md)
+      #- "PUID=1000"
+      #- "PGID=1000"
     ports:
       - "80:80"
       - "34197:34197/udp"
@@ -15,4 +19,3 @@ services:
       - "./factorio-data/saves:/opt/factorio/saves"
       - "./factorio-data/mods:/opt/factorio/mods"
       - "./factorio-data/config:/opt/factorio/config"
-      - "./factorio-data/mod_packs:/opt/fsm/mod_packs"

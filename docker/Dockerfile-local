@@ -1,14 +1,17 @@
 # Glibc is required for Factorio Server binaries to run
-FROM ubuntu
+ARG BASE_IMAGE=ubuntu
+FROM ${BASE_IMAGE}
 
 ENV FACTORIO_VERSION=stable \
     RCON_PASS=""
 
-VOLUME /opt/fsm-data /opt/factorio/saves /opt/factorio/mods /opt/factorio/config
 
+# Data lives in volumes you map yourself (see docker/README.md); no VOLUME instructions on
+# purpose: they create anonymous volumes when unmapped and hide where data is stored.
 EXPOSE 80/tcp 34197/udp
 
-RUN apt-get update && apt-get install -y curl tar xz-utils unzip jq && rm -rf /var/lib/apt/lists/*
+RUN export DEBIAN_FRONTEND=noninteractive \
+    && apt-get update && apt-get install -y --no-install-recommends ca-certificates curl tar xz-utils unzip jq tzdata && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /opt
 
