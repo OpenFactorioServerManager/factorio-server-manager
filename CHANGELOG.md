@@ -5,6 +5,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [0.11.0] - TBD
 ### Added
+- Documentation in the repository (`docs/`) with a CI check that every setting is documented and links resolve
 - Optional built-in HTTPS (`tls_cert` / `tls_key`)
 - Authentication modes `local`, `proxy` (trusted reverse proxy header) and `none`
 - The replies of the game to console commands are shown in the console
