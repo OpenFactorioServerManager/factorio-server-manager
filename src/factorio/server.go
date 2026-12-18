@@ -83,7 +83,7 @@ func (server *Server) autostart() {
 		server.BindIP = "0.0.0.0"
 	}
 	if server.Port == 0 {
-		server.Port = 34197
+		server.Port = bootstrap.DefaultGamePort
 	}
 	server.Savefile = "Load Latest"
 

@@ -485,8 +485,8 @@ func StartServer(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	if req.Port < 0 || req.Port > 65535 {
-		resp = "Error starting Factorio server: invalid port"
+	if err := bootstrap.ValidateGamePort(req.Port); err != nil {
+		resp = fmt.Sprintf("Error starting Factorio server: %s", err)
 		log.Println(resp)
 		w.WriteHeader(http.StatusBadRequest)
 		return
@@ -496,9 +496,6 @@ func StartServer(w http.ResponseWriter, r *http.Request) {
 	server.Savefile, server.BindIP, server.Port = req.Savefile, req.BindIP, req.Port
 	if server.BindIP == "" {
 		server.BindIP = "0.0.0.0"
-	}
-	if server.Port == 0 {
-		server.Port = 34197
 	}
 	server.Port = factorio.GamePort(bootstrap.GetConfig(), server.Port)
 

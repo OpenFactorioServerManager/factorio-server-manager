@@ -2,10 +2,12 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -47,6 +49,7 @@ func TestStartServerValidatesInput(t *testing.T) {
 		"bad ip":         `{"savefile":"Load Latest","bindip":"not-an-ip","port":34197}`,
 		"port too large": `{"savefile":"Load Latest","bindip":"127.0.0.1","port":70000}`,
 		"negative port":  `{"savefile":"Load Latest","bindip":"127.0.0.1","port":-1}`,
+		"port missing":   `{"savefile":"Load Latest","bindip":"127.0.0.1"}`,
 	} {
 		rec := s.do(t, "POST", "/api/server/start", body, nil)
 		require.Equal(t, http.StatusBadRequest, rec.Code, "%s: %s", name, rec.Body.String())
@@ -225,4 +228,29 @@ func TestStartServerInitFailureIs503AndChangesNothing(t *testing.T) {
 	st := serverStatus(t, s)
 	require.Equal(t, "", st["savefile"])
 	require.NotEqual(t, "127.0.0.1", st["bindip"])
+}
+
+// Game ports below 1024 are privileged and rejected with a clear message.
+func TestStartServerRejectsInvalidGamePorts(t *testing.T) {
+	s := newSecEnv(t)
+	t.Cleanup(func() { resetServer(t) })
+	for _, port := range []string{"0", "80", "1023", "65536"} {
+		rec := s.do(t, "POST", "/api/server/start", `{"savefile":"Load Latest","bindip":"127.0.0.1","port":`+port+`}`, nil)
+		require.Equal(t, http.StatusBadRequest, rec.Code, "port %s: %s", port, rec.Body.String())
+		require.Contains(t, rec.Body.String(), "between 1024 and 65535", "port %s", port)
+	}
+	require.Equal(t, "", serverStatus(t, s)["savefile"])
+}
+
+func TestStartServerAcceptsValidGamePorts(t *testing.T) {
+	for _, port := range []int{1024, 34197, 65535} {
+		t.Run(strconv.Itoa(port), func(t *testing.T) {
+			s := newSecEnv(t)
+			t.Cleanup(func() { resetServer(t) })
+			server, rec := startStub(t, s, fmt.Sprintf(`{"savefile":"start.zip","bindip":"127.0.0.1","port":%d}`, port))
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body)
+			require.True(t, server.GetRunning())
+			require.EqualValues(t, port, serverStatus(t, s)["port"])
+		})
+	}
 }

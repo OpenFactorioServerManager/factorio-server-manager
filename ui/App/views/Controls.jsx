@@ -113,14 +113,14 @@ const Controls = ({serverStatus}) => {
                                 <div className="font-bold">Port</div>
                                 <Input
                                     type="number"
-                                    min={1}
+                                    min={1024}
                                     max={65535}
                                     defaultValue={String(serverStatus.port || 34197)}
                                     readOnly={serverStatus.port_lock}
                                     disabled={isDisabled}
-                                    register={register('port',{required: true, min: 1, max: 65535})}
+                                    register={register('port',{required: true, min: 1024, max: 65535})}
                                 />
-                                <Error error={errors.port} message="Port is required within range 1-65535"/>
+                                <Error error={errors.port} message="Port is required within range 1024-65535 (lower ports are privileged)"/>
                             </div>
                             <div className="lg:w-1/5 mb-2 mr-0 lg:mr-4">
                                 <div className="font-bold">Factorio Version</div>

@@ -60,6 +60,22 @@ var publicRconPasswords = map[string]bool{
 	"crUKEVEtEnhVOevRIjhruPEX": true,
 }
 
+// Game ports below MinGamePort are privileged ports, the game server must not use them.
+const (
+	MinGamePort     = 1024
+	MaxGamePort     = 65535
+	DefaultGamePort = 34197
+)
+
+// ValidateGamePort is the one check for every game port that is accepted:
+// the start request, conf.json, the --game-port flag and the remembered port.
+func ValidateGamePort(port int) error {
+	if port < MinGamePort || port > MaxGamePort {
+		return fmt.Errorf("invalid game port %d: it must be between %d and %d (ports below %d are privileged)", port, MinGamePort, MaxGamePort, MinGamePort)
+	}
+	return nil
+}
+
 // FlexBool is a bool that can be read from JSON as true/false, "true"/"false"
 // or 1/0. It is always written as a plain JSON bool.
 type FlexBool bool
@@ -160,7 +176,7 @@ func defaultFlags() Flags {
 		GlibcLocation:      "/opt/glibc-2.18/lib/ld-2.18.so",
 		GlibcLibLoc:        "/opt/glibc-2.18/lib",
 		Autostart:          "false",
-		FactorioGamePort:   34197,
+		FactorioGamePort:   DefaultGamePort,
 		GamePortLock:       "false",
 		AutoRestart:        "false",
 		ModPackDir:         "./mod_packs",
@@ -219,8 +235,10 @@ func LoadConfig(args []string) (Config, error) {
 			}
 		}
 	}
-	if opts.FactorioGamePort < 0 || opts.FactorioGamePort > 65535 {
-		return Config{}, fmt.Errorf("game-port: %d is not a valid port", opts.FactorioGamePort)
+	if opts.FactorioGamePort != 0 { // 0 = not set
+		if err := ValidateGamePort(opts.FactorioGamePort); err != nil {
+			return Config{}, fmt.Errorf("game-port: %w", err)
+		}
 	}
 
 	config := Config{
@@ -436,6 +454,9 @@ func SetConfig(c Config) {
 // prefilled with them after a restart of the manager. Other keys of conf.json
 // are kept untouched. Nothing is written when the values did not change.
 func SaveGameBind(ip string, port int) error {
+	if err := ValidateGamePort(port); err != nil {
+		return err
+	}
 	configMu.Lock()
 	defer configMu.Unlock()
 	if instantiated.FactorioIP == ip && instantiated.FactorioPort == port {
@@ -601,6 +622,12 @@ func (config *Config) updateConfigFile() (map[string]json.RawMessage, error) {
 
 // finish derives the remaining values after all sources are merged.
 func (config *Config) finish() {
+	// a bad remembered/configured port must not break startup
+	if err := ValidateGamePort(config.FactorioPort); err != nil {
+		log.Printf("WARNING: ignoring factorio_port in the configuration, using %d instead: %s", DefaultGamePort, err)
+		config.FactorioPort = DefaultGamePort
+	}
+
 	if !filepath.IsAbs(config.SettingsFile) {
 		config.SettingsFile = filepath.Join(config.FactorioConfigDir, config.SettingsFile)
 	}

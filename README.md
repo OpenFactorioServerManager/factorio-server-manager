@@ -62,6 +62,7 @@ are passed to the manager, e.g. `docker run ... IMAGE --autostart true`.
 The game bind address and port are remembered: whatever the server was last started with is written to
 `factorio_ip` / `factorio_port` in `conf.json` and prefilled in the Controls form. With `--game-port-lock`
 the game always uses `factorio_port` and the port cannot be changed in the UI.
+Game ports must be between 1024 and 65535 (lower ports are privileged): start requests with other ports are rejected, an invalid `factorio_port` in `conf.json` is ignored with a warning (default 34197), an invalid `--game-port` / `FSM_FACTORIO_PORT` stops the manager with an error.
 With `auto_restart` a Factorio server that crashes (exits with an error without being stopped by a user) is
 restarted with the latest save. The delay doubles with every crash in a row (5s, 10s, 20s, ... at most 5 minutes);
 after `auto_restart_max_attempts` restarts in a row it gives up. A run of 10 minutes or more resets the counter.

@@ -3,6 +3,7 @@ package bootstrap
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -378,5 +379,82 @@ func TestConfExampleLoads(t *testing.T) {
 	cfg := load(t, string(raw)) // load works on a copy in a temp dir
 	if cfg.FactorioPort != 34197 || bool(cfg.FactorioPortLock) || bool(cfg.AutoRestart) || cfg.FactorioIP != "0.0.0.0" {
 		t.Fatalf("example values: %+v", cfg)
+	}
+}
+
+func TestValidateGamePort(t *testing.T) {
+	for _, p := range []int{-1, 0, 80, 1023, 65536, 70000} {
+		if err := ValidateGamePort(p); err == nil {
+			t.Errorf("port %d accepted", p)
+		} else if !strings.Contains(err.Error(), "between 1024 and 65535") {
+			t.Errorf("unclear message for %d: %v", p, err)
+		}
+	}
+	for _, p := range []int{1024, 34197, 65535} {
+		if err := ValidateGamePort(p); err != nil {
+			t.Errorf("port %d rejected: %v", p, err)
+		}
+	}
+}
+
+func TestGamePortFlagAndEnvRejectPrivilegedPorts(t *testing.T) {
+	clearEnv(t)
+	for _, p := range []string{"80", "1023", "65536"} {
+		if _, err := LoadConfig([]string{"--conf", writeConf(t, `{}`), "--dir", t.TempDir(), "--game-port", p}); err == nil {
+			t.Errorf("--game-port %s accepted", p)
+		}
+		t.Setenv("FSM_FACTORIO_PORT", p)
+		if _, err := LoadConfig([]string{"--conf", writeConf(t, `{}`), "--dir", t.TempDir()}); err == nil {
+			t.Errorf("FSM_FACTORIO_PORT=%s accepted", p)
+		}
+		os.Unsetenv("FSM_FACTORIO_PORT")
+	}
+	for _, p := range []string{"1024", "34197", "65535"} {
+		cfg, err := LoadConfig([]string{"--conf", writeConf(t, `{}`), "--dir", t.TempDir(), "--game-port", p, "--game-port-lock", "true"})
+		if err != nil || strconv.Itoa(cfg.FactorioPort) != p {
+			t.Errorf("--game-port %s: %v %d", p, err, cfg.FactorioPort)
+		}
+	}
+}
+
+// an invalid port in conf.json must not break startup: default plus a warning
+func TestInvalidConfPortFallsBackToDefault(t *testing.T) {
+	clearEnv(t)
+	for _, p := range []string{"80", "1023", "65536", "-5"} {
+		cfg := load(t, `{"factorio_port": `+p+`}`)
+		if cfg.FactorioPort != 34197 {
+			t.Errorf("factorio_port %s -> %d", p, cfg.FactorioPort)
+		}
+		locked := load(t, `{"factorio_port": `+p+`, "factorio_port_lock": true}`)
+		if locked.FactorioPort != 34197 {
+			t.Errorf("locked factorio_port %s -> %d", p, locked.FactorioPort)
+		}
+	}
+	for _, p := range []string{"1024", "34000", "65535"} {
+		if got := load(t, `{"factorio_port": `+p+`}`).FactorioPort; strconv.Itoa(got) != p {
+			t.Errorf("factorio_port %s -> %d", p, got)
+		}
+	}
+}
+
+func TestSaveGameBindRejectsInvalidPort(t *testing.T) {
+	clearEnv(t)
+	p := writeConf(t, `{}`)
+	cfg, err := LoadConfig([]string{"--conf", p, "--dir", t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	configMu.Lock()
+	instantiated = cfg
+	configMu.Unlock()
+	before, _ := os.ReadFile(p)
+	for _, port := range []int{0, 80, 1023, 65536} {
+		if err := SaveGameBind("127.0.0.1", port); err == nil {
+			t.Errorf("port %d was remembered", port)
+		}
+	}
+	after, _ := os.ReadFile(p)
+	if string(before) != string(after) || GetConfig().FactorioPort != 34197 {
+		t.Fatal("conf.json or config changed by rejected ports")
 	}
 }
