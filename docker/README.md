@@ -42,17 +42,16 @@ See the "Configuration" section of the main README for the full list.
 
 ### Persistent data (important)
 
-**Upgrade note:** older images declared `VOLUME`s, so setups that never mapped `/opt/fsm-data` silently used an anonymous volume. Map `/opt/fsm-data` (and the others below) to a named volume or host directory *before* upgrading, otherwise the old anonymous volume is no longer attached.
-
-The image declares **no** `VOLUME`s, so you must map these paths yourself (the compose files already do):
+The image declares these paths as `VOLUME`s. Without an explicit mapping Docker creates *anonymous* volumes (kept by `docker compose` on recreate, but easily lost, and hard to find), so map them yourself (the compose files already do):
 
 | Path in container | Contents |
 |---|---|
 | `/opt/fsm-data` | `conf.json`, `sqlite.db` (admin login and users), logs, `factorio.auth` (mod portal login) and `mod_packs/` |
 | `/opt/factorio/saves`, `/opt/factorio/mods`, `/opt/factorio/config` | saves, mods, Factorio configuration |
 
-If `/opt/fsm-data` is not a mounted volume the entrypoint prints a `WARNING` at startup, because everything stored there
-(including your admin password) is lost when the container is removed or recreated. This is typical for NAS/Unraid
+If `/opt/fsm-data` is not an explicit mapping the entrypoint prints a `WARNING` at startup (it detects both a plain container
+layer and an anonymous volume), because everything stored there (including your admin password) is lost when the container is
+removed, or when the anonymous volume is discarded. This is typical for NAS/Unraid
 templates that don't map the path. Map it, e.g. `-v fsm-data:/opt/fsm-data`.
 
 **Upgrading:** `factorio.auth` and `mod_packs` used to live inside the container in `/opt/fsm`. They are now stored in

@@ -15,7 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - The last admin and your own user can no longer be removed; user list responses no longer contain password hashes
 - `max-upload` / `FSM_MAX_UPLOAD` (MB, default 1024) is now enforced on all upload endpoints (saves, mods, mod packs, mod-settings.dat, mod-list.json); larger uploads get a `413` with a clear message. Previously the value was converted wrongly and never enforced.
 - Docker: `factorio.auth` and `mod_packs` are now stored in the `/opt/fsm-data` volume (existing files are migrated on start) - Supersedes #355, thanks to @huin
-- Docker: the image no longer declares `VOLUME`s (they created anonymous volumes when unmapped; map `/opt/fsm-data` before upgrading if you relied on it); the entrypoint warns when `/opt/fsm-data` is not a mounted volume
+- Docker: the entrypoint warns when `/opt/fsm-data` is not an explicit volume mapping (container layer or anonymous volume)
 - Docker: Factorio is only downloaded when the installed version differs from `FACTORIO_VERSION`
 - Docker: `tzdata` added (`TZ` works), optional non-root mode via `PUID`/`PGID`
 

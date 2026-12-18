@@ -6,8 +6,8 @@ ENV FACTORIO_VERSION=stable \
     MANAGER_VERSION=0.10.1 \
     RCON_PASS=""
 
-# Data lives in volumes you map yourself (see docker/README.md); no VOLUME instructions on
-# purpose: they create anonymous volumes when unmapped and hide where data is stored.
+VOLUME /opt/fsm-data /opt/factorio/saves /opt/factorio/mods /opt/factorio/config
+
 EXPOSE 80/tcp 34197/udp
 
 RUN export DEBIAN_FRONTEND=noninteractive \

@@ -8,12 +8,18 @@ log() {
 }
 
 warn_if_not_mounted() {
-    # Without a mount, /opt/fsm-data lives in the container's writable layer and is lost
-    # as soon as the container is removed/recreated (admin users, settings, mod portal login).
-    if ! grep -q " $FSM_DATA " /proc/self/mountinfo 2>/dev/null; then
+    # /opt/fsm-data should be an explicit mapping (named volume or host directory). Otherwise
+    # it is either in the container layer (lost when the container is removed) or in an
+    # anonymous volume created by the image's VOLUME instruction (easy to lose track of).
+    line=$(grep " $FSM_DATA " /proc/self/mountinfo 2>/dev/null | head -n 1)
+    if [ -z "$line" ]; then
         log "WARNING: $FSM_DATA is not a mounted volume. Your admin login, settings, mod portal credentials"
         log "WARNING: and mod packs will be LOST when this container is removed or recreated."
         log "WARNING: Mount a volume or host directory there, e.g. -v fsm-data:$FSM_DATA"
+    elif echo "$line" | grep -Eq '/[0-9a-f]{64}(/|[ ])'; then
+        log "WARNING: $FSM_DATA is an anonymous volume (no explicit mapping). It is easy to lose when the"
+        log "WARNING: container is removed with its volumes or the volume is pruned. Map a named volume or"
+        log "WARNING: host directory there, e.g. -v fsm-data:$FSM_DATA"
     fi
 }
 
