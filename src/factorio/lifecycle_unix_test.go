@@ -78,7 +78,9 @@ func TestShutdownWaitsForStartThatIsLaunching(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("Run did not return after Shutdown")
 	}
-	if n := launched(dir); n != 1 {
+	// At most once, not exactly once: Shutdown stops the process as soon as it
+	// starts, which can be before the stub has written its line to runs.
+	if n := launched(dir); n > 1 {
 		t.Fatalf("launched %d times", n)
 	}
 }
@@ -154,7 +156,9 @@ func TestStartRefusedWhileAutostartLaunches(t *testing.T) {
 		t.Fatal("a start was granted while autostart launched Factorio")
 	}
 	close(release)
-	for i := 0; !s.GetRunning() && i < 200; i++ {
+	// Wait for the stub to log its launch too: GetRunning turns true before the
+	// script runs, and a Shutdown in between stops it before it writes to runs.
+	for i := 0; (!s.GetRunning() || launched(dir) == 0) && i < 500; i++ {
 		time.Sleep(10 * time.Millisecond)
 	}
 	if !s.Shutdown(10 * time.Second) {
