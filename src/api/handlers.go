@@ -28,6 +28,9 @@ import (
 
 const readHttpBodyError = "Could not read the Request Body."
 
+// startWait is how long StartServer waits for Factorio to report that it runs.
+const startWait = 4 * time.Second
+
 type JSONResponseFileInput struct {
 	Success   bool        `json:"success"`
 	Data      interface{} `json:"data,string"`
@@ -526,36 +529,34 @@ func StartServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// the request is valid, only now it changes the server
+	// the request is valid; claim the server so a second start cannot launch
+	// another process before this one reports that it runs
+	claim, ok := server.ClaimStart()
+	if !ok {
+		resp = "Factorio server is already running or starting"
+		w.WriteHeader(http.StatusConflict)
+		return
+	}
+
+	// only now the request changes the server
 	server.Savefile, server.BindIP, server.Port = req.Savefile, req.BindIP, req.Port
 	if server.BindIP == "" {
 		server.BindIP = "0.0.0.0"
 	}
 	server.Port = factorio.GamePort(bootstrap.GetConfig(), server.Port)
 
-	go func() {
-		err = server.Run()
+	select {
+	case err = <-server.StartInBackground(claim):
 		if err != nil {
-			log.Printf("Error starting Factorio server: %+v", err)
+			resp = fmt.Sprintf("Error starting Factorio server: %s", err)
+			log.Println(resp)
+			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}
-	}()
-
-	timeout := 0
-	for timeout <= 3 {
-		time.Sleep(1 * time.Second)
-		if server.GetRunning() {
-			log.Printf("Running Factorio server detected")
-			break
-		} else {
-			log.Printf("Did not detect running Factorio server attempt: %+v", timeout)
-		}
-
-		timeout++
-	}
-
-	if server.GetRunning() == false {
-		resp = fmt.Sprintf("Error starting Factorio server: %s", err)
+		log.Printf("Running Factorio server detected")
+	case <-time.After(startWait):
+		// still launching: the claim stays until it runs or fails
+		resp = fmt.Sprintf("Error starting Factorio server: it did not report running within %s", startWait)
 		log.Println(resp)
 		w.WriteHeader(http.StatusInternalServerError)
 		return

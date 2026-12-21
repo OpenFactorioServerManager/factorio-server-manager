@@ -239,6 +239,7 @@ func ModPackLoadHandler(w http.ResponseWriter, r *http.Request) {
 //////////////////////////////////
 // Mods inside Mod Pack Handler //
 //////////////////////////////////
+
 func ModPackModListHandler(w http.ResponseWriter, r *http.Request) {
 	var resp interface{}
 

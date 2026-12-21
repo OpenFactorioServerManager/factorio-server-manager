@@ -39,6 +39,7 @@ If you bind mount a *file* such as `conf.json`, create it first; Docker creates 
 | Variable | Default | Purpose |
 |---|---|---|
 | `FACTORIO_VERSION` | `stable` | `stable`, `latest` (newest beta) or an exact version. |
+| `FACTORIO_ALLOW_MAJOR_UPDATE` | `false` | With `stable`/`latest`, also update to a new major release (e.g. 2.0 to 2.1). |
 | `RCON_PASS` | empty | RCON password; random if empty (stored in `conf.json`). |
 | `TZ` | UTC | Time zone of log timestamps, e.g. `America/Toronto`. |
 | `PUID`, `PGID` | unset (root) | Run the manager and Factorio as this user; `PGID` defaults to `PUID`. |
@@ -46,6 +47,12 @@ If you bind mount a *file* such as `conf.json`, create it first; Docker creates 
 
 Arguments after the image name are passed to the manager: `docker run ... ofsm/ofsm --autostart true`.
 The entrypoint fixes `--conf /opt/fsm-data/conf.json --dir /opt/factorio`.
+
+### Stopping
+
+On `docker stop` the manager stops Factorio, which saves the map, and waits up to 50 seconds for it to exit.
+Docker kills a container 10 seconds after `docker stop` by default, which can be too short for a large map: the
+compose files set `stop_grace_period: 60s`; with `docker run` add `--stop-timeout 60`.
 
 ### PUID / PGID
 
@@ -80,6 +87,10 @@ Do not publish the manager's port directly in this mode.
 2. `docker pull ofsm/ofsm:latest`, then recreate the container (`docker compose pull && docker compose up -d`).
 3. Factorio is only re-downloaded when the installed version differs from `FACTORIO_VERSION`; edits in
    `/opt/factorio` are kept otherwise. To change the Factorio version, change `FACTORIO_VERSION` and restart.
+   Downloads are checked against the checksums published by factorio.com and unpacked next to the install; the
+   installed version is only replaced when both worked. With `stable` or `latest` the container does not move to a
+   new major release (e.g. from 2.0 to 2.1) by itself, because saves and mods may not survive it: it logs a `WARNING`
+   and keeps the installed version. Back up your saves, then set `FACTORIO_ALLOW_MAJOR_UPDATE=true` or the exact version.
 
 Upgrade notes:
 

@@ -38,6 +38,7 @@ type Server struct {
 	stopRequested  bool
 	sessionGen     int
 	restartCancel  chan struct{}
+	startClaim     int
 	LogChan        chan []string `json:"-"`
 
 	PortLock       bool   `json:"port_lock"`       // the game port is fixed by the configuration
@@ -55,6 +56,9 @@ func (server *Server) SetRunning(newState bool) {
 	supMu.Lock()
 	changed := server.Running != newState
 	server.Running = newState
+	if newState {
+		server.startClaim = 0 // the start that claimed the server is done
+	}
 	supMu.Unlock()
 	if changed {
 		log.Println("new state, will also send to correct room")
@@ -87,7 +91,13 @@ func (server *Server) autostart() {
 	}
 	server.Savefile = "Load Latest"
 
+	claim, ok := server.ClaimStart()
+	if !ok {
+		log.Printf("Autostart skipped: the Factorio server is already running or starting")
+		return
+	}
 	err = server.Run()
+	server.ReleaseStart(claim)
 
 	if err != nil {
 		log.Printf("Error starting Factorio server: %+v", err)
@@ -416,6 +426,7 @@ func (server *Server) runOnce(restart bool) runOutcome {
 		log.Println("Starting server with command: ", config.FactorioBinary, args)
 		server.Cmd = exec.Command(config.FactorioBinary, args...)
 	}
+	setProcessGroup(server.Cmd)
 
 	server.StdOut, err = server.Cmd.StdoutPipe()
 	if err != nil {

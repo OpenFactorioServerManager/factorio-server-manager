@@ -5,13 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
-	"math/rand"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/gorilla/securecookie"
 	"github.com/jessevdk/go-flags"
@@ -651,10 +650,8 @@ func (config *Config) finish() {
 
 // Returns random port to use for rcon connection
 func randomPort() int {
-	// rand needs to be initialized, else we always get the same number
-	rand.Seed(time.Now().UnixNano())
 	// get a random number between 40000 and 45000
-	return rand.Intn(5000) + 40000
+	return rand.IntN(5000) + 40000
 }
 
 func (config *Config) mapFlags(flags Flags) {

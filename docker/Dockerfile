@@ -1,5 +1,5 @@
 # Glibc is required for Factorio Server binaries to run
-ARG BASE_IMAGE=ubuntu
+ARG BASE_IMAGE=ubuntu:24.04
 FROM ${BASE_IMAGE}
 
 ENV FACTORIO_VERSION=stable \
@@ -16,12 +16,18 @@ RUN export DEBIAN_FRONTEND=noninteractive \
 WORKDIR /opt
 
 # Install FSM
-RUN curl --location "https://github.com/OpenFactorioServerManager/factorio-server-manager/releases/download/$MANAGER_VERSION/factorio-server-manager-linux-$MANAGER_VERSION.zip" \
+RUN curl --fail --location "https://github.com/OpenFactorioServerManager/factorio-server-manager/releases/download/$MANAGER_VERSION/factorio-server-manager-linux-$MANAGER_VERSION.zip" \
          --output /tmp/factorio-server-manager-linux_${MANAGER_VERSION}.zip \
     && unzip /tmp/factorio-server-manager-linux_${MANAGER_VERSION}.zip \
     && rm /tmp/factorio-server-manager-linux_${MANAGER_VERSION}.zip \
     && mv factorio-server-manager fsm
 
 COPY ./entrypoint.sh /opt/entrypoint.sh
+
+# Healthy once the web UI answers (HTTP or the built-in HTTPS, on FSM_PORT or server_port from conf.json).
+# The start period covers the Factorio download on the first start.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5m --retries=3 \
+    CMD p=${FSM_PORT:-$(jq -r '.server_port // empty' /opt/fsm-data/conf.json 2>/dev/null)}; \
+        curl -fsk -o /dev/null "http://127.0.0.1:${p:-80}/" || curl -fsk -o /dev/null "https://127.0.0.1:${p:-80}/"
 
 ENTRYPOINT ["/opt/entrypoint.sh"]

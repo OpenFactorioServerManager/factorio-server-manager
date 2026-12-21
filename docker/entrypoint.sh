@@ -26,17 +26,16 @@ warn_if_not_mounted() {
 }
 
 init_config() {
-    jq_cmd='.'
-
+    # The values are jq arguments, not part of the filter: quotes or backslashes in
+    # RCON_PASS cannot break it. The password itself is never written to the log.
+    jq --arg rcon "$RCON_PASS" --arg data "$FSM_DATA" \
+        '(if $rcon != "" then .rcon_pass = $rcon else . end)
+         | .sq_lite_database_file = ($data + "/sqlite.db")
+         | .log_file = ($data + "/factorio-server-manager.log")' \
+        $FSM_APP_DIR/conf.json >$FSM_DATA/conf.json
     if [ -n "$RCON_PASS" ]; then
-      jq_cmd="${jq_cmd} | .rcon_pass = \"$RCON_PASS\""
-      echo "Factorio rcon password is '$RCON_PASS'"
+        log "Factorio RCON password taken from RCON_PASS"
     fi
-
-    jq_cmd="${jq_cmd} | .sq_lite_database_file = \"$FSM_DATA/sqlite.db\""
-    jq_cmd="${jq_cmd} | .log_file = \"$FSM_DATA/factorio-server-manager.log\""
-
-    jq "${jq_cmd}" $FSM_APP_DIR/conf.json >$FSM_DATA/conf.json
 }
 
 # Keep the mod portal credentials and the mod packs in the persistent data directory.
@@ -88,6 +87,26 @@ resolve_version() {
     esac
 }
 
+major_minor() { echo "$1" | cut -d. -f1-2; }
+
+# Checks a download against the checksums factorio.com publishes. When the list or
+# the entry is missing it only warns, so a change on factorio.com cannot block starts.
+verify_checksum() {
+    sums=$(curl -fsSL --max-time 60 https://factorio.com/download/sha256sums/) || {
+        log "WARNING: could not fetch the Factorio checksums, the download is not verified"
+        return 0
+    }
+    expected=$(echo "$sums" | awk -v f="factorio-headless_linux_$1.tar.xz" '$2 == f { print $1 }')
+    if [ -z "$expected" ]; then
+        log "WARNING: no published checksum for Factorio $1, the download is not verified"
+        return 0
+    fi
+    if ! echo "$expected  $2" | sha256sum -c --status -; then
+        log "ERROR: the Factorio $1 download does not match its published checksum"
+        return 1
+    fi
+}
+
 install_game() {
     installed=$(installed_version)
     wanted=$(resolve_version)
@@ -100,19 +119,45 @@ install_game() {
         log "Factorio $installed is already installed (FACTORIO_VERSION=$FACTORIO_VERSION), skipping download"
         return 0
     fi
-
-    log "Installing Factorio ${wanted:-$FACTORIO_VERSION} (installed: ${installed:-none})"
-    tarball=/tmp/factorio_${FACTORIO_VERSION}.tar.xz
-    if curl --fail --silent --show-error --location "https://www.factorio.com/get-download/${FACTORIO_VERSION}/headless/linux64" \
-            --output "$tarball"; then
-        tar -xf "$tarball" -C "$(dirname $FACTORIO_DIR)"
-        status=$?
-        rm -f "$tarball"
-        return $status
+    # Following stable/latest must not cross a major release unasked: saves and mods may not survive it.
+    if [ -n "$installed" ] && [ "$wanted" != "$FACTORIO_VERSION" ] &&
+        [ "$(major_minor "$installed")" != "$(major_minor "$wanted")" ]; then
+        case "$FACTORIO_ALLOW_MAJOR_UPDATE" in
+            true|1) ;;
+            *)
+                log "WARNING: Factorio $wanted is available, a major update from the installed $installed. Keeping $installed."
+                log "WARNING: Back up your saves, then set FACTORIO_ALLOW_MAJOR_UPDATE=true or FACTORIO_VERSION=$wanted to update."
+                return 0
+                ;;
+        esac
     fi
-    rm -f "$tarball"
-    log "ERROR: downloading Factorio ${FACTORIO_VERSION} failed"
-    [ -n "$installed" ] && return 0
+
+    version=${wanted:-$FACTORIO_VERSION}
+    log "Installing Factorio $version (installed: ${installed:-none})"
+    # Download and unpack next to the install, and only replace the game files once all of it worked:
+    # a failed download or unpack leaves the installed version untouched.
+    work="$(dirname "$FACTORIO_DIR")/.factorio-install"
+    rm -rf "$work" && mkdir -p "$work" || return 1
+    if ! curl --fail --silent --show-error --location --retry 3 \
+            "https://www.factorio.com/get-download/${version}/headless/linux64" --output "$work/factorio.tar.xz"; then
+        log "ERROR: downloading Factorio $version failed"
+    elif [ -n "$wanted" ] && ! verify_checksum "$wanted" "$work/factorio.tar.xz"; then
+        :
+    elif ! tar -xf "$work/factorio.tar.xz" -C "$work" || [ ! -x "$work/factorio/bin/x64/factorio" ]; then
+        log "ERROR: unpacking Factorio $version failed"
+    else
+        # saves, mods and config are volumes inside $FACTORIO_DIR: replace only what the archive brings
+        for entry in "$work"/factorio/*; do
+            name=$(basename "$entry")
+            case "$name" in saves|mods|config) continue ;; esac
+            rm -rf "${FACTORIO_DIR:?}/$name"
+            mv "$entry" "$FACTORIO_DIR/$name" || { rm -rf "$work"; log "ERROR: installing Factorio $version failed"; return 1; }
+        done
+        rm -rf "$work"
+        return 0
+    fi
+    rm -rf "$work"
+    [ -n "$installed" ] && { log "Keeping installed Factorio $installed"; return 0; }
     return 1
 }
 
