@@ -1,5 +1,5 @@
 # Glibc is required for Factorio Server binaries to run
-ARG BASE_IMAGE=ubuntu
+ARG BASE_IMAGE=ubuntu:24.04
 FROM ${BASE_IMAGE}
 
 ENV FACTORIO_VERSION=stable \
@@ -16,12 +16,17 @@ RUN export DEBIAN_FRONTEND=noninteractive \
 WORKDIR /opt
 
 # Install FSM
-RUN curl --location "https://github.com/OpenFactorioServerManager/factorio-server-manager/releases/download/$MANAGER_VERSION/factorio-server-manager-linux-$MANAGER_VERSION.zip" \
+RUN curl --fail --location "https://github.com/OpenFactorioServerManager/factorio-server-manager/releases/download/$MANAGER_VERSION/factorio-server-manager-linux-$MANAGER_VERSION.zip" \
          --output /tmp/factorio-server-manager-linux_${MANAGER_VERSION}.zip \
     && unzip /tmp/factorio-server-manager-linux_${MANAGER_VERSION}.zip \
     && rm /tmp/factorio-server-manager-linux_${MANAGER_VERSION}.zip \
     && mv factorio-server-manager fsm
 
 COPY ./entrypoint.sh /opt/entrypoint.sh
+COPY ./healthcheck.sh /opt/healthcheck.sh
+
+# Healthy once the web UI answers (healthcheck.sh: HTTP or the built-in HTTPS, on the address and port the manager uses).
+# The start period covers the Factorio download on the first start.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5m --retries=3 CMD ["/opt/healthcheck.sh"]
 
 ENTRYPOINT ["/opt/entrypoint.sh"]

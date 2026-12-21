@@ -555,6 +555,8 @@ func TestNewSessionStoreSecureFlag(t *testing.T) {
 		require.NoError(t, err, c.name)
 		assert.Equal(t, c.want, store.Options.Secure, c.name)
 		assert.Equal(t, "/", store.Options.Path, c.name)
+		assert.True(t, store.Options.HttpOnly, c.name)
+		assert.Equal(t, http.SameSiteLaxMode, store.Options.SameSite, c.name)
 	}
 	_, err := newSessionStore(bootstrap.Config{CookieEncryptionKey: "!!not base64"})
 	assert.Error(t, err)

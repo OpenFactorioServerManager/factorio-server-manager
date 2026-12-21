@@ -1,6 +1,7 @@
 package bootstrap
 
 import (
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"github.com/glebarez/sqlite"
@@ -8,7 +9,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 	"log"
-	"math/rand"
+	"math/big"
 	"os"
 )
 
@@ -120,10 +121,17 @@ func MigrateLevelDBToSqlite(oldDBFile, newDBFile string) {
 
 var randLetters = []rune("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")
 
+// GenerateRandomPassword returns a password for the default admin and RCON,
+// drawn from crypto/rand.
 func GenerateRandomPassword() string {
 	pass := make([]rune, 24)
+	max := big.NewInt(int64(len(randLetters)))
 	for i := range pass {
-		pass[i] = randLetters[rand.Intn(len(randLetters))]
+		n, err := rand.Int(rand.Reader, max)
+		if err != nil {
+			panic(err) // crypto/rand does not fail on supported platforms
+		}
+		pass[i] = randLetters[n.Int64()]
 	}
 	return string(pass)
 }

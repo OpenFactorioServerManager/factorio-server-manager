@@ -104,6 +104,7 @@
         "unknown": "Unknown",
         "running": "Running",
         "stopped": "Stopped",
+        "still_starting": "The Factorio server is still starting. Its status changes to Running once it is up.",
         "port": "Port",
         "IP_error_message": "IP is required and must be valid.",
         "save_error_message": "Save is required and must be valid.",

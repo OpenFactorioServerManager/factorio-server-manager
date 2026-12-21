@@ -23,7 +23,17 @@ const Controls = ({serverStatus}) => {
 
     const startServer = async (data) => {
         setIsStarting(true);
-        await server.start(data.ip, parseInt(data.port), data.save);
+        try {
+            const response = await server.start(data.ip, parseInt(data.port), data.save);
+            if (response.status === 202) {
+                // still starting: the status panel shows when it runs
+                window.flash(t("controls.still_starting"), "green");
+                setIsStarting(false);
+            }
+        } catch (e) {
+            // the API client already shows the error
+            setIsStarting(false);
+        }
     }
 
     const stopServer = async () => {

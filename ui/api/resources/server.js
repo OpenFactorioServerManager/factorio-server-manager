@@ -19,7 +19,7 @@ export default {
             savefile,
             port
         });
-        return response.data;
+        return {status: response.status, data: response.data};
     },
     kill: async () => {
         const response = await client.get('/api/server/kill');

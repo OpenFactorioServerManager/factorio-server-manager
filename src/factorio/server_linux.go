@@ -1,5 +1,6 @@
+//go:build !windows
+
 // use this file only when compiling not windows (all unix systems)
-// +build !windows
 
 package factorio
 

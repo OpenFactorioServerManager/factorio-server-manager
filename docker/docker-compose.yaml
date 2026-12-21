@@ -4,6 +4,8 @@ services:
     image: "ofsm/ofsm:latest"
     container_name: "factorio-server-manager"
     restart: "unless-stopped"
+    # time for Factorio to save the map on docker stop (Docker's default is 10 seconds)
+    stop_grace_period: 60s
     environment:
       - "FACTORIO_VERSION=stable"
       - "RCON_PASS"
@@ -31,7 +33,7 @@ services:
       - "traefik.udp.routers.fsm.service=fsm"
       - "traefik.udp.services.fsm.loadbalancer.server.port=34197"
   traefik:
-    image: "traefik:v2.2"
+    image: "traefik:v3.8"
     container_name: "traefik"
     restart: "always"
     command:

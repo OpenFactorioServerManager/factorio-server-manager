@@ -121,8 +121,10 @@ func newSessionStore(config bootstrap.Config) (*sessions.CookieStore, error) {
 	}
 	store := sessions.NewCookieStore(key)
 	store.Options = &sessions.Options{
-		Path:   "/",
-		Secure: config.CookieSecure(),
+		Path:     "/",
+		Secure:   config.CookieSecure(),
+		HttpOnly: true,                 // scripts in the page never need the session cookie
+		SameSite: http.SameSiteLaxMode, // not sent on cross-site POSTs
 	}
 	return store, nil
 }

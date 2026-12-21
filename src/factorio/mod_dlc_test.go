@@ -345,7 +345,7 @@ func TestSaveHeaderSyntheticSpaceAge(t *testing.T) {
 	}
 	data := buildHeader(Version{2, 0, 55, 12345}, mods)
 	var h SaveHeader
-	if err := h.ReadFrom(bytes.NewReader(data)); err != nil {
+	if err := h.Decode(bytes.NewReader(data)); err != nil {
 		t.Fatal(err)
 	}
 	if h.FactorioVersion != (Version{2, 0, 55, 12345}) || len(h.Mods) != len(mods) {
@@ -468,20 +468,20 @@ func TestSaveHeaderTruncatedAndEmpty(t *testing.T) {
 	data := buildHeader(Version{2, 0, 55, 12345}, mods)
 	// a complete header parses, one truncated before the mod list is an error, never a panic or a partial success
 	var full SaveHeader
-	if err := full.ReadFrom(bytes.NewReader(data)); err != nil || len(full.Mods) != 2 {
+	if err := full.Decode(bytes.NewReader(data)); err != nil || len(full.Mods) != 2 {
 		t.Fatalf("%v %+v", err, full)
 	}
 	// (the parser tolerates short reads inside the very last mod entry, so check up to the mod count)
 	fixed := len(buildHeader(Version{2, 0, 55, 12345}, nil)) - 1
 	for n := 0; n <= fixed; n++ {
 		var h SaveHeader
-		if err := h.ReadFrom(bytes.NewReader(data[:n])); err == nil {
+		if err := h.Decode(bytes.NewReader(data[:n])); err == nil {
 			t.Errorf("header truncated to %d bytes parsed without error", n)
 		}
 	}
 	// no mods at all
 	var h SaveHeader
-	if err := h.ReadFrom(bytes.NewReader(buildHeader(Version{2, 0, 55, 12345}, nil))); err != nil || len(h.Mods) != 0 {
+	if err := h.Decode(bytes.NewReader(buildHeader(Version{2, 0, 55, 12345}, nil))); err != nil || len(h.Mods) != 0 {
 		t.Errorf("%v %+v", err, h)
 	}
 }
