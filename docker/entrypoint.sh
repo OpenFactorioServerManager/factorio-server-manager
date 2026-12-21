@@ -107,7 +107,65 @@ verify_checksum() {
     fi
 }
 
+# A download is unpacked inside $FACTORIO_DIR, so moving game files in and out of it are
+# renames on one file system. (saves, mods and config may be separate volumes; the game
+# files themselves are not.)
+install_work() { echo "$FACTORIO_DIR/.fsm-install"; }
+
+# Puts the game files from before a swap back: the ones in $1/old return and the ones the
+# update added are removed. Each file is in exactly one place at any time, so this is safe
+# to run again after it was interrupted itself.
+rollback_swap() {
+    for entry in "$1"/old/*; do
+        [ -e "$entry" ] || [ -L "$entry" ] || continue
+        name=$(basename "$entry")
+        rm -rf "${FACTORIO_DIR:?}/$name" && mv "$entry" "$FACTORIO_DIR/$name" || return 1
+    done
+    if [ -f "$1/added" ]; then
+        while IFS= read -r name; do
+            [ -n "$name" ] && { rm -rf "${FACTORIO_DIR:?}/$name" || return 1; }
+        done <"$1/added"
+    fi
+    return 0
+}
+
+# Replaces the game files with the unpacked ones in $1/factorio. saves, mods and config stay,
+# and so do other files in $FACTORIO_DIR the archive does not bring. Replaced files are moved
+# to $1/old, so a failure part-way is rolled back (status 1; 2 if that failed too), and the
+# "swapping" marker lets the next start roll back a swap that was cut off (container killed).
+swap_game() {
+    mkdir -p "$1/old" && : >"$1/added" || return 1
+    for entry in "$1"/factorio/*; do
+        name=$(basename "$entry")
+        case "$name" in saves|mods|config) continue ;; esac
+        [ -e "$FACTORIO_DIR/$name" ] || [ -L "$FACTORIO_DIR/$name" ] || echo "$name" >>"$1/added" || return 1
+    done
+    : >"$1/swapping" || return 1
+    for entry in "$1"/factorio/*; do
+        name=$(basename "$entry")
+        case "$name" in saves|mods|config) continue ;; esac
+        if [ -e "$FACTORIO_DIR/$name" ] || [ -L "$FACTORIO_DIR/$name" ]; then
+            mv "$FACTORIO_DIR/$name" "$1/old/$name" || { rollback_swap "$1" || return 2; return 1; }
+        fi
+        mv "$entry" "$FACTORIO_DIR/$name" || { rollback_swap "$1" || return 2; return 1; }
+    done
+    rm -f "$1/swapping"
+}
+
+# Rolls back a swap that an earlier start did not finish.
+restore_interrupted_install() {
+    work=$(install_work)
+    [ -f "$work/swapping" ] || return 0
+    log "WARNING: an earlier Factorio update was cut off, putting the previous version back"
+    if ! rollback_swap "$work"; then
+        log "ERROR: could not put the previous Factorio files back; they are in $work/old"
+        return 1
+    fi
+    rm -rf "$work"
+}
+
 install_game() {
+    restore_interrupted_install || return 1
     installed=$(installed_version)
     wanted=$(resolve_version)
 
@@ -134,9 +192,9 @@ install_game() {
 
     version=${wanted:-$FACTORIO_VERSION}
     log "Installing Factorio $version (installed: ${installed:-none})"
-    # Download and unpack next to the install, and only replace the game files once all of it worked:
-    # a failed download or unpack leaves the installed version untouched.
-    work="$(dirname "$FACTORIO_DIR")/.factorio-install"
+    # Download and unpack first, and only swap the game files once all of it worked: a failed
+    # download or unpack leaves the installed version untouched, a failed swap is rolled back.
+    work=$(install_work)
     rm -rf "$work" && mkdir -p "$work" || return 1
     if ! curl --fail --silent --show-error --location --retry 3 \
             "https://www.factorio.com/get-download/${version}/headless/linux64" --output "$work/factorio.tar.xz"; then
@@ -146,15 +204,15 @@ install_game() {
     elif ! tar -xf "$work/factorio.tar.xz" -C "$work" || [ ! -x "$work/factorio/bin/x64/factorio" ]; then
         log "ERROR: unpacking Factorio $version failed"
     else
-        # saves, mods and config are volumes inside $FACTORIO_DIR: replace only what the archive brings
-        for entry in "$work"/factorio/*; do
-            name=$(basename "$entry")
-            case "$name" in saves|mods|config) continue ;; esac
-            rm -rf "${FACTORIO_DIR:?}/$name"
-            mv "$entry" "$FACTORIO_DIR/$name" || { rm -rf "$work"; log "ERROR: installing Factorio $version failed"; return 1; }
-        done
-        rm -rf "$work"
-        return 0
+        swap_game "$work"
+        case $? in
+            0) rm -rf "$work"; return 0 ;;
+            2)
+                log "ERROR: installing Factorio $version failed and the previous files could not be put back; they are in $work/old"
+                return 1
+                ;;
+        esac
+        log "ERROR: installing Factorio $version failed, the previous files are back in place"
     fi
     rm -rf "$work"
     [ -n "$installed" ] && { log "Keeping installed Factorio $installed"; return 0; }

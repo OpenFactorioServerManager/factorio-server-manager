@@ -39,6 +39,8 @@ type Server struct {
 	sessionGen     int
 	restartCancel  chan struct{}
 	startClaim     int
+	launching      bool
+	exiting        bool
 	LogChan        chan []string `json:"-"`
 
 	PortLock       bool   `json:"port_lock"`       // the game port is fixed by the configuration
@@ -58,6 +60,7 @@ func (server *Server) SetRunning(newState bool) {
 	server.Running = newState
 	if newState {
 		server.startClaim = 0 // the start that claimed the server is done
+		server.launching = false
 	}
 	supMu.Unlock()
 	if changed {
@@ -446,12 +449,19 @@ func (server *Server) runOnce(restart bool) runOutcome {
 		return fail(err)
 	}
 
+	if !server.beginLaunch() {
+		return fail(errExiting)
+	}
+	if launchHook != nil {
+		launchHook()
+	}
 	resetForcedExit()
 	go server.parseRunningCommand(server.StdOut)
 	go server.parseRunningCommand(server.StdErr)
 
 	err = server.Cmd.Start()
 	if err != nil {
+		server.endLaunch()
 		log.Printf("Factorio process failed to start: %s", err)
 		return fail(err)
 	}

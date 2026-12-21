@@ -87,8 +87,9 @@ Do not publish the manager's port directly in this mode.
 2. `docker pull ofsm/ofsm:latest`, then recreate the container (`docker compose pull && docker compose up -d`).
 3. Factorio is only re-downloaded when the installed version differs from `FACTORIO_VERSION`; edits in
    `/opt/factorio` are kept otherwise. To change the Factorio version, change `FACTORIO_VERSION` and restart.
-   Downloads are checked against the checksums published by factorio.com and unpacked next to the install; the
-   installed version is only replaced when both worked. With `stable` or `latest` the container does not move to a
+   Downloads are checked against the checksums published by factorio.com and unpacked first; the installed version
+   is only replaced when both worked. If replacing the game files fails part-way, or the container is killed while
+   it runs, the previous files are put back (on the next start in that case). With `stable` or `latest` the container does not move to a
    new major release (e.g. from 2.0 to 2.1) by itself, because saves and mods may not survive it: it logs a `WARNING`
    and keeps the installed version. Back up your saves, then set `FACTORIO_ALLOW_MAJOR_UPDATE=true` or the exact version.
 

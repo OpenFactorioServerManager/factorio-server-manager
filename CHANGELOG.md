@@ -6,8 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Fixed
-- **The map is saved on shutdown:** on SIGTERM (`docker stop`, systemd) or Ctrl+C the manager stops Factorio, waits up to 50 seconds for it to save and exit, then exits. Before, Factorio was killed and play since the last autosave was lost. The compose files set `stop_grace_period: 60s` (Docker's default of 10 seconds can be too short for a large map). On Linux Factorio now runs in its own process group, so Ctrl+C reaches it only once, through the manager. Windows is unchanged.
-- Two start requests at the same time (or a start during autostart) could launch two Factorio processes; the second one now gets HTTP 409. A start that fails right away reports its error at once instead of after 4 seconds, and no longer as `<nil>`.
+- **The map is saved on shutdown:** on SIGTERM (`docker stop`, systemd), Ctrl+C or SIGHUP (its terminal closed) the manager stops Factorio, waits up to 50 seconds for it to save and exit, then exits. Before, Factorio was killed and play since the last autosave was lost. The compose files set `stop_grace_period: 60s` (Docker's default of 10 seconds can be too short for a large map). A start that is launching Factorio at that moment is waited for and stopped too, and nothing is started after it. On Linux Factorio now runs in its own process group, so Ctrl+C reaches it only once, through the manager. Windows is unchanged.
+- Two start requests at the same time (or a start during autostart) could launch two Factorio processes; the second one now gets HTTP 409. A start that fails right away reports its error at once instead of after 4 seconds, and no longer as `<nil>`. A start that takes longer than 4 seconds is no longer reported as failed: it gets HTTP 202 and the UI says that the server is still starting.
 - `go vet` passes (save decoder methods renamed from `ReadFrom` to `Decode`, the file lock is no longer copied) and runs in CI.
 
 ### Security
@@ -16,9 +16,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Generated admin and RCON passwords use `crypto/rand`.
 
 ### Docker
-- Factorio downloads are checked against the checksums published by factorio.com and unpacked next to the install; the installed version is only replaced when download, checksum and unpacking all worked.
+- Factorio downloads are checked against the checksums published by factorio.com and unpacked first; the installed version is only replaced when download, checksum and unpacking all worked. Replacing the game files is rolled back if it fails part-way, and a replacement cut off by a killed container is rolled back on the next start, so a failed update never leaves a mix of two versions.
 - With `FACTORIO_VERSION=stable` or `latest` the container no longer moves to a new major Factorio release (e.g. 2.0 to 2.1) by itself: it logs a warning and keeps the installed version. Set `FACTORIO_ALLOW_MAJOR_UPDATE=true` or the exact version to update.
-- The base image is pinned to `ubuntu:24.04`, the image has a `HEALTHCHECK` on the web UI, and the manager download fails the build on an HTTP error. The Traefik compose example uses Traefik v3.
+- The base image is pinned to `ubuntu:24.04`, the image has a `HEALTHCHECK` on the web UI (`docker/healthcheck.sh`, using the address and port the manager listens on), and the manager download fails the build on an HTTP error. The Traefik compose example uses Traefik v3.
 
 ## [0.11.0] - 2026-12-18
 

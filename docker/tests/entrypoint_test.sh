@@ -68,6 +68,15 @@ setup() {
         mkdir -p "$dir/factorio/bin/x64" "$dir/factorio/data/base"
         echo bin >"$dir/factorio/bin/x64/factorio"; chmod +x "$dir/factorio/bin/x64/factorio"
         echo '{"version":"new"}' >"$dir/factorio/data/base/info.json"
+        echo new >"$dir/factorio/config-path.cfg"
+    }
+    # STUB_MV_FAIL=<name> fails moving that entry of the unpacked game into $FACTORIO_DIR
+    mv() {
+        case "$1" in
+            */factorio/"$STUB_MV_FAIL")
+                [ -n "$STUB_MV_FAIL" ] && { echo "mv-fail $1" >>"$CALLS"; return 1; } ;;
+        esac
+        command mv "$@"
     }
     chown() { echo "chown $*" >>"$CALLS"; [ -z "$STUB_CHOWN_FAIL" ]; }
     id() { echo "${STUB_UID:-0}"; }
@@ -220,7 +229,7 @@ test_download_replaces_game_files_keeps_volumes() {
     mkdir -p "$FACTORIO_DIR/saves" && echo keep >"$FACTORIO_DIR/saves/a.zip"
     install_game >/dev/null; rc=$?
     assert_eq $rc 0 && assert_eq "$(installed_version)" new &&
-    assert_eq "$(cat "$FACTORIO_DIR/saves/a.zip")" keep && assert_no_file "$T/.factorio-install"
+    assert_eq "$(cat "$FACTORIO_DIR/saves/a.zip")" keep && assert_no_file "$FACTORIO_DIR/.fsm-install"
 }
 test_checksum_verified_on_download() {
     FACTORIO_VERSION=2.0.61
@@ -233,7 +242,7 @@ test_checksum_mismatch_keeps_installed() {
     out=$(install_game); rc=$?
     assert_eq $rc 0 && assert_contains "$out" "does not match its published checksum" &&
     assert_not_contains "$(calls)" "tar -xf" && assert_eq "$(installed_version)" 2.0.50 &&
-    assert_no_file "$T/.factorio-install"
+    assert_no_file "$FACTORIO_DIR/.fsm-install"
 }
 test_checksum_mismatch_without_install_fails() {
     FACTORIO_VERSION=2.0.61; STUB_BAD_SUM=1
@@ -254,7 +263,46 @@ test_unpack_failure_keeps_installed() {
     set_installed 2.0.50; FACTORIO_VERSION=2.0.61; STUB_TAR_FAIL=1
     out=$(install_game); rc=$?
     assert_eq $rc 0 && assert_contains "$out" "unpacking Factorio 2.0.61 failed" &&
-    assert_eq "$(installed_version)" 2.0.50 && assert_no_file "$T/.factorio-install"
+    assert_eq "$(installed_version)" 2.0.50 && assert_no_file "$FACTORIO_DIR/.fsm-install"
+}
+test_swap_failure_rolls_back() {
+    set_installed 2.0.50; FACTORIO_VERSION=2.0.61; STUB_MV_FAIL=data
+    mkdir -p "$FACTORIO_DIR/bin/x64" "$FACTORIO_DIR/saves"
+    echo oldbin >"$FACTORIO_DIR/bin/x64/factorio"; echo keep >"$FACTORIO_DIR/saves/a.zip"
+    out=$(install_game); rc=$?
+    # bin was already swapped when data failed: it must be the old one again, and the
+    # file only the new version has must be gone
+    assert_eq $rc 0 && assert_contains "$out" "the previous files are back in place" &&
+    assert_contains "$(calls)" "mv-fail" && assert_eq "$(installed_version)" 2.0.50 &&
+    assert_eq "$(cat "$FACTORIO_DIR/bin/x64/factorio")" oldbin && assert_no_file "$FACTORIO_DIR/config-path.cfg" &&
+    assert_eq "$(cat "$FACTORIO_DIR/saves/a.zip")" keep && assert_no_file "$FACTORIO_DIR/.fsm-install"
+}
+test_swap_failure_without_install_fails() {
+    FACTORIO_VERSION=2.0.61; STUB_MV_FAIL=data
+    out=$(install_game); rc=$?
+    assert_eq $rc 1 && assert_eq "$(installed_version)" "" && assert_no_file "$FACTORIO_DIR/bin"
+}
+test_interrupted_swap_restored_on_next_start() {
+    # a swap cut off after data and config-path.cfg were moved in, bin not yet
+    work="$FACTORIO_DIR/.fsm-install"
+    mkdir -p "$work/old/data/base" "$FACTORIO_DIR/data/base" "$FACTORIO_DIR/bin"
+    echo '{"version":"2.0.50"}' >"$work/old/data/base/info.json"
+    echo '{"version":"new"}' >"$FACTORIO_DIR/data/base/info.json"
+    echo new >"$FACTORIO_DIR/config-path.cfg"; echo oldbin >"$FACTORIO_DIR/bin/factorio"
+    echo config-path.cfg >"$work/added"; : >"$work/swapping"
+    FACTORIO_VERSION=2.0.50
+    out=$(install_game); rc=$?
+    assert_eq $rc 0 && assert_contains "$out" "cut off, putting the previous version back" &&
+    assert_eq "$(installed_version)" 2.0.50 && assert_no_file "$FACTORIO_DIR/config-path.cfg" &&
+    assert_eq "$(cat "$FACTORIO_DIR/bin/factorio")" oldbin && assert_no_file "$work" &&
+    assert_not_contains "$(calls)" "curl-download"
+}
+test_finished_swap_leaves_no_marker() {
+    set_installed 2.0.50; FACTORIO_VERSION=2.0.61
+    install_game >/dev/null
+    FACTORIO_VERSION=new
+    out=$(install_game)
+    assert_not_contains "$out" "cut off" && assert_eq "$(installed_version)" new
 }
 test_stable_does_not_cross_major_release() {
     set_installed 2.0.60; FACTORIO_VERSION=stable; STUB_STABLE=2.1.5
@@ -323,6 +371,63 @@ test_fix_ownership_fails_when_chown_fails() {
     PUID=$(( $(command id -u) + 1 )) PGID=$(command id -g) STUB_CHOWN_FAIL=1
     out=$( (fix_ownership) ); rc=$?
     assert_eq $rc 1 && assert_contains "$out" "ERROR: cannot chown"
+}
+
+# --- healthcheck.sh --------------------------------------------------------------------------
+# runs the healthcheck with a curl on PATH that logs the URL; STUB_HTTP_FAIL / STUB_HTTPS_FAIL
+# make the plain or TLS request fail
+healthcheck() {
+    mkdir -p "$T/bin"
+    cat >"$T/bin/curl" <<'EOS'
+#!/bin/sh
+for a; do url=$a; done
+echo "curl $url" >>"$CALLS"
+case "$url" in
+    http://*) [ -z "$STUB_HTTP_FAIL" ] ;;
+    https://*) [ -z "$STUB_HTTPS_FAIL" ] ;;
+esac
+EOS
+    chmod +x "$T/bin/curl"
+    CALLS="$CALLS" PATH="$T/bin:$PATH" FSM_HEALTHCHECK_CONF="$FSM_APP_DIR/conf.json" \
+        FSM_PORT="${FSM_PORT:-}" FSM_SERVER_IP="${FSM_SERVER_IP:-}" \
+        STUB_HTTP_FAIL="${STUB_HTTP_FAIL:-}" STUB_HTTPS_FAIL="${STUB_HTTPS_FAIL:-}" \
+        sh "$DOCKER_DIR/healthcheck.sh"
+}
+set_conf() { jq "$1" "$FSM_APP_DIR/conf.json" >"$T/c.json" && mv "$T/c.json" "$FSM_APP_DIR/conf.json"; }
+test_healthcheck_default_port() {
+    healthcheck; rc=$?
+    assert_eq $rc 0 && assert_eq "$(calls)" "curl http://127.0.0.1:80/"
+}
+test_healthcheck_port_from_conf() {
+    set_conf '.server_port = "8080"'
+    healthcheck
+    assert_eq "$(calls)" "curl http://127.0.0.1:8080/"
+}
+test_healthcheck_fsm_port_wins() {
+    set_conf '.server_port = "8080"'
+    FSM_PORT=9090 healthcheck
+    assert_eq "$(calls)" "curl http://127.0.0.1:9090/"
+}
+test_healthcheck_falls_back_to_https() {
+    STUB_HTTP_FAIL=1 healthcheck; rc=$?
+    assert_eq $rc 0 && assert_contains "$(calls)" "curl https://127.0.0.1:80/"
+}
+test_healthcheck_unhealthy_when_nothing_answers() {
+    STUB_HTTP_FAIL=1 STUB_HTTPS_FAIL=1 healthcheck; rc=$?
+    [ $rc -ne 0 ] || fail "healthy without an answer"
+}
+test_healthcheck_uses_bound_address() {
+    set_conf '.server_ip = "10.1.2.3"'
+    healthcheck
+    assert_eq "$(calls)" "curl http://10.1.2.3:80/" || return 1
+    : >"$CALLS"; FSM_SERVER_IP=::1 healthcheck
+    assert_eq "$(calls)" "curl http://[::1]:80/"
+}
+test_dockerfiles_use_healthcheck_script() {
+    for f in Dockerfile Dockerfile-local; do
+        grep -q 'healthcheck.sh' "$DOCKER_DIR/$f" && grep -q 'HEALTHCHECK .*CMD \["/opt/healthcheck.sh"\]' "$DOCKER_DIR/$f" ||
+            fail "$f does not use healthcheck.sh" || return 1
+    done
 }
 
 # --- static checks of the image definition (TZ, volumes, compatibility) ----------------------

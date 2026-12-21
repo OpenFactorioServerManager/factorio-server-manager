@@ -23,11 +23,10 @@ RUN curl --fail --location "https://github.com/OpenFactorioServerManager/factori
     && mv factorio-server-manager fsm
 
 COPY ./entrypoint.sh /opt/entrypoint.sh
+COPY ./healthcheck.sh /opt/healthcheck.sh
 
-# Healthy once the web UI answers (HTTP or the built-in HTTPS, on FSM_PORT or server_port from conf.json).
+# Healthy once the web UI answers (healthcheck.sh: HTTP or the built-in HTTPS, on the address and port the manager uses).
 # The start period covers the Factorio download on the first start.
-HEALTHCHECK --interval=30s --timeout=5s --start-period=5m --retries=3 \
-    CMD p=${FSM_PORT:-$(jq -r '.server_port // empty' /opt/fsm-data/conf.json 2>/dev/null)}; \
-        curl -fsk -o /dev/null "http://127.0.0.1:${p:-80}/" || curl -fsk -o /dev/null "https://127.0.0.1:${p:-80}/"
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5m --retries=3 CMD ["/opt/healthcheck.sh"]
 
 ENTRYPOINT ["/opt/entrypoint.sh"]

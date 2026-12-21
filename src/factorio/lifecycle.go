@@ -1,12 +1,20 @@
 package factorio
 
 import (
+	"errors"
 	"log"
 	"time"
 )
 
 // startClaims numbers the claims handed out by ClaimStart.
 var startClaims int
+
+// errExiting is returned by a start that comes after Shutdown.
+var errExiting = errors.New("the server manager is shutting down")
+
+// launchHook, when set by a test, runs while a start is launching Factorio:
+// after the start is committed and before the process is started.
+var launchHook func()
 
 // ClaimStart reserves the server for one start. It fails while Factorio runs
 // or while another start is still launching it, so two quick start requests
@@ -15,7 +23,7 @@ var startClaims int
 func (server *Server) ClaimStart() (claim int, ok bool) {
 	supMu.Lock()
 	defer supMu.Unlock()
-	if server.Running || server.startClaim != 0 {
+	if server.Running || server.startClaim != 0 || server.exiting {
 		return 0, false
 	}
 	startClaims++
@@ -31,6 +39,32 @@ func (server *Server) ReleaseStart(claim int) {
 	if server.startClaim == claim {
 		server.startClaim = 0
 	}
+}
+
+// beginLaunch commits a start to launching Factorio, unless the manager is
+// shutting down. Until the process runs (SetRunning) or fails to start
+// (endLaunch), Shutdown waits for it, so it cannot miss a process that is
+// about to appear.
+func (server *Server) beginLaunch() bool {
+	supMu.Lock()
+	defer supMu.Unlock()
+	if server.exiting {
+		return false
+	}
+	server.launching = true
+	return true
+}
+
+func (server *Server) endLaunch() {
+	supMu.Lock()
+	server.launching = false
+	supMu.Unlock()
+}
+
+func (server *Server) isLaunching() bool {
+	supMu.Lock()
+	defer supMu.Unlock()
+	return server.launching
 }
 
 // StartInBackground runs the server with a claim from ClaimStart. The returned
@@ -68,10 +102,23 @@ func (server *Server) StartInBackground(claim int) <-chan error {
 
 // Shutdown stops Factorio for the manager's own exit (SIGTERM from docker stop
 // or systemd, Ctrl+C) and waits until the process has exited, so the map is
-// saved. A pending automatic restart is cancelled. It returns false if
-// Factorio was still running when the timeout ran out.
+// saved. A pending automatic restart is cancelled and no new start (user,
+// autostart or automatic restart) is launched after it. A start that is
+// launching Factorio at that moment is waited for and its process stopped.
+// It returns false if Factorio was still running when the timeout ran out.
 func (server *Server) Shutdown(timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	supMu.Lock()
+	server.exiting = true
+	supMu.Unlock()
 	server.RequestStop()
+	for server.isLaunching() {
+		if time.Now().After(deadline) {
+			log.Printf("The Factorio server was still starting after %s", timeout)
+			return false
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 	if !server.GetRunning() {
 		return true
 	}
@@ -79,7 +126,6 @@ func (server *Server) Shutdown(timeout time.Duration) bool {
 	if err := server.Stop(); err != nil {
 		log.Printf("Could not stop the Factorio server: %s", err)
 	}
-	deadline := time.Now().Add(timeout)
 	for server.GetRunning() {
 		if time.Now().After(deadline) {
 			log.Printf("The Factorio server did not exit within %s", timeout)

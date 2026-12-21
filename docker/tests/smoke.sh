@@ -40,6 +40,7 @@ $CLI volume create $DATA >/dev/null; $CLI volume create $GAME >/dev/null
 # 1. first start with named volumes
 run a -p 127.0.0.1:$PORT:80 -v $DATA:/opt/fsm-data -v $GAME:/opt/factorio "$IMAGE"
 wait_http; check "web UI answers" $?
+$CLI exec $PFX-a /opt/healthcheck.sh; check "healthcheck passes" $?
 PASS=$(logs a | grep -A1 'Username: admin' | tail -1 | sed 's/.*Password: //')
 [ "$(login "$PASS")" = 200 ]; check "admin login works" $?
 curl -s -b "$JAR" -d '{"name":"smokepack"}' "$URL/api/mods/packs/create" >/dev/null
@@ -69,6 +70,7 @@ drop c
 # 4. PUID/PGID
 run d -p 127.0.0.1:$PORT:80 -e PUID=1234 -e PGID=1235 -v $DATA:/opt/fsm-data -v $GAME:/opt/factorio "$IMAGE"
 wait_http; check "web UI answers as non-root on port 80" $?
+$CLI exec $PFX-d /opt/healthcheck.sh; check "healthcheck passes as non-root" $?
 $CLI exec $PFX-d sh -c 'ps -eo uid,gid,args | grep "[f]actorio-server-manager"' | grep -q '^ *1234 *1235'; check "manager runs as PUID:PGID" $?
 $CLI exec $PFX-d stat -c %u:%g /opt/fsm-data/sqlite.db | grep -qx 1234:1235; check "data files owned by PUID:PGID" $?
 [ "$(login "$PASS")" = 200 ]; check "existing login still works as non-root" $?

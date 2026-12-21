@@ -28,7 +28,9 @@ import (
 
 const readHttpBodyError = "Could not read the Request Body."
 
-// startWait is how long StartServer waits for Factorio to report that it runs.
+// startWait is how long StartServer waits for Factorio to report that it runs
+// before it answers 202 Accepted. The start goes on after that; the UI learns
+// the result from the server status over the websocket.
 const startWait = 4 * time.Second
 
 type JSONResponseFileInput struct {
@@ -555,10 +557,11 @@ func StartServer(w http.ResponseWriter, r *http.Request) {
 		}
 		log.Printf("Running Factorio server detected")
 	case <-time.After(startWait):
-		// still launching: the claim stays until it runs or fails
-		resp = fmt.Sprintf("Error starting Factorio server: it did not report running within %s", startWait)
+		// a slow start is not a failure: it goes on, and the claim stays
+		// until Factorio runs or the start fails (that error is logged)
+		resp = fmt.Sprintf("Factorio server with save: %s is still starting", server.Savefile)
 		log.Println(resp)
-		w.WriteHeader(http.StatusInternalServerError)
+		w.WriteHeader(http.StatusAccepted)
 		return
 	}
 
