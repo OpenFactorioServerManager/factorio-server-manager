@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - The Docker entrypoint no longer prints `RCON_PASS` to the log, and passes it to `jq` as an argument, so quotes or backslashes in it cannot break the generated `conf.json`.
 - The session cookie is `HttpOnly` and `SameSite=Lax`.
 - Generated admin and RCON passwords use `crypto/rand`.
+- Removed the unused `css-minimizer-webpack-plugin` build dependency and the `css-what` override that only it needed. This drops the vulnerable `domutils` 3.2.2 it pulled in ([GHSA-qx47-vpjg-465w](https://github.com/advisories/GHSA-qx47-vpjg-465w)). The frontend build output is unchanged.
 
 ### Docker
 - Factorio downloads are checked against the checksums published by factorio.com and unpacked first; the installed version is only replaced when download, checksum and unpacking all worked. Replacing the game files is rolled back if it fails part-way, and a replacement cut off by a killed container is rolled back on the next start, so a failed update never leaves a mix of two versions.
