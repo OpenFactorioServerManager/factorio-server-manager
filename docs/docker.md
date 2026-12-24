@@ -54,6 +54,13 @@ On `docker stop` the manager stops Factorio, which saves the map, and waits up t
 Docker kills a container 10 seconds after `docker stop` by default, which can be too short for a large map: the
 compose files set `stop_grace_period: 60s`; with `docker run` add `--stop-timeout 60`.
 
+### Health check
+
+The container is `healthy` once the web UI answers. The manager writes the URL it listens on to a file in the container
+(`FSM_LISTEN_URL_FILE`, set by the image), so the check uses the same scheme, address and port as the manager, whether
+they come from `conf.json`, `FSM_*` variables or arguments after the image name such as `--port 8080` or `--conf`.
+Publish the port you chose (`-p 8080:8080`).
+
 ### PUID / PGID
 
 By default the container runs as root. With `PUID` set, the entrypoint changes the owner of `/opt/fsm-data`,

@@ -388,7 +388,7 @@ case "$url" in
 esac
 EOS
     chmod +x "$T/bin/curl"
-    CALLS="$CALLS" PATH="$T/bin:$PATH" FSM_HEALTHCHECK_CONF="$FSM_APP_DIR/conf.json" \
+    CALLS="$CALLS" PATH="$T/bin:$PATH" FSM_LISTEN_URL_FILE="$T/listen-url" FSM_HEALTHCHECK_CONF="$FSM_APP_DIR/conf.json" \
         FSM_PORT="${FSM_PORT:-}" FSM_SERVER_IP="${FSM_SERVER_IP:-}" \
         STUB_HTTP_FAIL="${STUB_HTTP_FAIL:-}" STUB_HTTPS_FAIL="${STUB_HTTPS_FAIL:-}" \
         sh "$DOCKER_DIR/healthcheck.sh"
@@ -422,6 +422,30 @@ test_healthcheck_uses_bound_address() {
     assert_eq "$(calls)" "curl http://10.1.2.3:80/" || return 1
     : >"$CALLS"; FSM_SERVER_IP=::1 healthcheck
     assert_eq "$(calls)" "curl http://[::1]:80/"
+}
+test_healthcheck_uses_url_of_the_manager() {
+    # conf.json and FSM_PORT say otherwise (a flag wins over both): only the written URL counts
+    set_conf '.server_port = "80"'
+    echo "https://127.0.0.1:8080/" >"$T/listen-url"
+    FSM_PORT=9090 healthcheck; rc=$?
+    assert_eq $rc 0 && assert_eq "$(calls)" "curl https://127.0.0.1:8080/"
+}
+test_healthcheck_unhealthy_when_manager_url_does_not_answer() {
+    echo "http://127.0.0.1:8080/" >"$T/listen-url"
+    STUB_HTTP_FAIL=1 healthcheck; rc=$?
+    [ $rc -ne 0 ] || fail "healthy without an answer" || return 1
+    assert_eq "$(calls)" "curl http://127.0.0.1:8080/"
+}
+test_healthcheck_ignores_a_file_without_url() {
+    echo "-K/etc/passwd" >"$T/listen-url"
+    healthcheck
+    assert_eq "$(calls)" "curl http://127.0.0.1:80/"
+}
+test_images_set_listen_url_file() {
+    for f in Dockerfile Dockerfile-local; do
+        grep -q 'FSM_LISTEN_URL_FILE=/tmp/fsm-listen-url' "$DOCKER_DIR/$f" || fail "$f does not set FSM_LISTEN_URL_FILE" || return 1
+    done
+    grep -q 'rm -f "$FSM_LISTEN_URL_FILE"' "$ENTRYPOINT" || fail "entrypoint keeps a stale URL file"
 }
 test_dockerfiles_use_healthcheck_script() {
     for f in Dockerfile Dockerfile-local; do

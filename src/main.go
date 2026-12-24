@@ -44,14 +44,18 @@ func main() {
 	addr := config.ServerIP + ":" + config.ServerPort
 	srv := &http.Server{Addr: addr, Handler: router}
 	serveErr := make(chan error, 1)
+	ln, err := listen(addr, config.TLSEnabled(), os.Getenv(listenURLFileEnv))
+	if err != nil {
+		log.Fatal(err)
+	}
 	go func() {
 		if config.TLSEnabled() {
 			log.Printf("Starting HTTPS server on: %s", addr)
-			serveErr <- srv.ListenAndServeTLS(config.TLSCert, config.TLSKey)
+			serveErr <- srv.ServeTLS(ln, config.TLSCert, config.TLSKey)
 			return
 		}
 		log.Printf("Starting server on: %s", addr)
-		serveErr <- srv.ListenAndServe()
+		serveErr <- srv.Serve(ln)
 	}()
 
 	stop := make(chan os.Signal, 1)

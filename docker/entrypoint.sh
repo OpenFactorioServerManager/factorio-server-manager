@@ -257,6 +257,9 @@ ids_are_numeric() {
 PUID=${PUID:-0}
 PGID=${PGID:-${PUID}}
 
+# A URL left by an earlier run must not be checked before the manager listens again.
+[ -n "$FSM_LISTEN_URL_FILE" ] && rm -f "$FSM_LISTEN_URL_FILE"
+
 # Optional non-root mode: fix ownership as root, then re-run this script as PUID:PGID.
 if drop_privileges_wanted; then
     ids_are_numeric || { log "ERROR: PUID and PGID must be numeric"; exit 1; }

@@ -4,7 +4,8 @@ FROM ${BASE_IMAGE}
 
 ENV FACTORIO_VERSION=stable \
     MANAGER_VERSION=0.11.0 \
-    RCON_PASS=""
+    RCON_PASS="" \
+    FSM_LISTEN_URL_FILE=/tmp/fsm-listen-url
 
 VOLUME /opt/fsm-data /opt/factorio/saves /opt/factorio/mods /opt/factorio/config
 
@@ -25,7 +26,7 @@ RUN curl --fail --location "https://github.com/OpenFactorioServerManager/factori
 COPY ./entrypoint.sh /opt/entrypoint.sh
 COPY ./healthcheck.sh /opt/healthcheck.sh
 
-# Healthy once the web UI answers (healthcheck.sh: HTTP or the built-in HTTPS, on the address and port the manager uses).
+# Healthy once the web UI answers (healthcheck.sh: on the URL the manager writes to FSM_LISTEN_URL_FILE).
 # The start period covers the Factorio download on the first start.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5m --retries=3 CMD ["/opt/healthcheck.sh"]
 

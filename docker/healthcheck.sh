@@ -1,7 +1,21 @@
 #!/bin/sh
-# Docker HEALTHCHECK: the web UI answers. Address and port as the manager uses them:
-# FSM_SERVER_IP / FSM_PORT, else server_ip / server_port from conf.json, else all
-# addresses on port 80. Plain http first, then https for a manager with TLS enabled.
+# Docker HEALTHCHECK: the web UI answers. The manager writes the URL it listens on to
+# FSM_LISTEN_URL_FILE, so scheme, address and port follow its flags, FSM_* variables
+# and conf.json. A manager that does not write it (an older release) is looked for on
+# FSM_SERVER_IP / FSM_PORT, else server_ip / server_port from conf.json, else port 80,
+# plain http first, then https.
+
+answers() {
+    curl -fsk -o /dev/null --max-time 2 "$1"
+}
+
+url_file=${FSM_LISTEN_URL_FILE:-/tmp/fsm-listen-url}
+if [ -f "$url_file" ]; then
+    url=$(head -n 1 "$url_file")
+    case "$url" in
+        http://* | https://*) answers "$url"; exit ;;
+    esac
+fi
 
 conf=${FSM_HEALTHCHECK_CONF:-/opt/fsm-data/conf.json}
 
@@ -17,5 +31,4 @@ case "$ip" in
     *:*) ip="[$ip]" ;;
 esac
 
-curl -fsk -o /dev/null --max-time 2 "http://$ip:${port:-80}/" ||
-    curl -fsk -o /dev/null --max-time 2 "https://$ip:${port:-80}/"
+answers "http://$ip:${port:-80}/" || answers "https://$ip:${port:-80}/"
