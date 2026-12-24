@@ -3,7 +3,7 @@ ARG BASE_IMAGE=ubuntu:24.04
 FROM ${BASE_IMAGE}
 
 ENV FACTORIO_VERSION=stable \
-    MANAGER_VERSION=0.11.0 \
+    MANAGER_VERSION=0.11.1 \
     RCON_PASS="" \
     FSM_LISTEN_URL_FILE=/tmp/fsm-listen-url
 

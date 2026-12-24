@@ -3,13 +3,22 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-## [Unreleased]
+## [0.11.1] - 2026-12-24
+
+### Upgrade notes / behaviour changes
+What an existing install will notice:
+- **Stopping takes longer:** stopping the manager (`docker stop`, `systemctl stop`, Ctrl+C) now waits for Factorio to save and exit, up to 50 seconds. Give it that time: your own compose file needs `stop_grace_period: 60s`, `docker run` needs `--stop-timeout 60`, and a service manager with a shorter stop timeout needs a longer one.
+- **No automatic major Factorio update in Docker:** with `FACTORIO_VERSION=stable` or `latest` an installed game stays on its `major.minor` release. To move on (e.g. 2.0 to 2.1) back up your saves, then set `FACTORIO_ALLOW_MAJOR_UPDATE=true` or the exact version.
+- **Docker health status:** the image now has a `HEALTHCHECK`, so the container shows `starting`, `healthy` or `unhealthy`. Tools that act on it (e.g. Traefik does not route to a container that is not healthy) now do. The check uses the address, port and scheme the manager listens on.
+- **Start API:** `POST /api/server/start` answers `409` when another start is already in progress (a running server is still refused with `423`), and `202` instead of `500` when the Factorio process is not up after 4 seconds.
+- **Docker updates need more disk space:** the new Factorio version is downloaded and unpacked next to the installed one before it replaces it.
+- **Traefik compose example:** it now uses Traefik v3. If you update your copy from v2, check your own Traefik settings against the Traefik migration guide.
 
 ### Fixed
 - **The map is saved on shutdown:** on SIGTERM (`docker stop`, systemd), Ctrl+C or SIGHUP (its terminal closed) the manager stops Factorio, waits up to 50 seconds for it to save and exit, then exits. Before, Factorio was killed and play since the last autosave was lost. The compose files set `stop_grace_period: 60s` (Docker's default of 10 seconds can be too short for a large map). A start that is launching Factorio at that moment is waited for and stopped too, and nothing is started after it. On Linux Factorio now runs in its own process group, so Ctrl+C reaches it only once, through the manager. Windows is unchanged.
-- Two start requests at the same time (or a start during autostart) could launch two Factorio processes; the second one now gets HTTP 409. A start that fails right away reports its error at once instead of after 4 seconds, and no longer as `<nil>`. A start that takes longer than 4 seconds is no longer reported as failed: it gets HTTP 202 and the UI says that the server is still starting.
+- Two start requests at the same time (or a start during autostart) could launch two Factorio processes; the second one is now refused (HTTP 409). A start that fails right away reports its error at once instead of after 4 seconds, and no longer as `<nil>`. A start where the Factorio process takes longer than 4 seconds to come up is no longer reported as failed: it gets HTTP 202 and the UI says that the server is still starting.
 - `go vet` passes (save decoder methods renamed from `ReadFrom` to `Decode`, the file lock is no longer copied) and runs in CI.
-- The Docker `HEALTHCHECK` checks the address, port and scheme the manager really listens on, also when they come from arguments after the image name (`--host`, `--port`, `--conf`, `--tls-cert`/`--tls-key`). Before, such a container could be reported unhealthy although the web UI worked. The manager writes that URL to the file named by `FSM_LISTEN_URL_FILE`, which the image sets.
+- The Docker `HEALTHCHECK` checks the address, port and scheme the manager really listens on, also when they come from arguments after the image name (`--host`, `--port`, `--conf`, `--tls-cert`/`--tls-key`). The manager writes that URL to the file named by `FSM_LISTEN_URL_FILE`, which the image sets.
 
 ### Security
 - The Docker entrypoint no longer prints `RCON_PASS` to the log, and passes it to `jq` as an argument, so quotes or backslashes in it cannot break the generated `conf.json`.
@@ -18,9 +27,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Removed the unused `css-minimizer-webpack-plugin` build dependency and the `css-what` override that only it needed. This drops the vulnerable `domutils` 3.2.2 it pulled in ([GHSA-qx47-vpjg-465w](https://github.com/advisories/GHSA-qx47-vpjg-465w)). The frontend build output is unchanged.
 
 ### Docker
-- Factorio downloads are checked against the checksums published by factorio.com and unpacked first; the installed version is only replaced when download, checksum and unpacking all worked. Replacing the game files is rolled back if it fails part-way, and a replacement cut off by a killed container is rolled back on the next start, so a failed update never leaves a mix of two versions.
+- Factorio downloads are checked against the checksums published by factorio.com (only a warning if no checksum can be fetched) and unpacked first; the installed version is only replaced when download, checksum and unpacking all worked. Replacing the game files is rolled back if it fails part-way, and a replacement cut off by a killed container is rolled back on the next start, so a failed update never leaves a mix of two versions.
 - With `FACTORIO_VERSION=stable` or `latest` the container no longer moves to a new major Factorio release (e.g. 2.0 to 2.1) by itself: it logs a warning and keeps the installed version. Set `FACTORIO_ALLOW_MAJOR_UPDATE=true` or the exact version to update.
-- The base image is pinned to `ubuntu:24.04`, the image has a `HEALTHCHECK` on the web UI (`docker/healthcheck.sh`, using the address and port the manager listens on), and the manager download fails the build on an HTTP error. The Traefik compose example uses Traefik v3.
+- The base image is pinned to `ubuntu:24.04`, the image has a `HEALTHCHECK` on the web UI (`docker/healthcheck.sh`, over HTTP or HTTPS), and the manager download fails the build on an HTTP error. The Traefik compose example uses Traefik v3.
 
 ## [0.11.0] - 2026-12-18
 
