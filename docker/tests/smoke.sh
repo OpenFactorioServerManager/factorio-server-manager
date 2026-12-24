@@ -86,5 +86,44 @@ VOL=$($CLI inspect -f '{{range .Mounts}}{{if eq .Destination "/opt/fsm-data"}}{{
 drop e
 [ -n "$VOL" ] && $CLI volume rm -f "$VOL" >/dev/null 2>&1
 
+# 6. HEALTHCHECK follows arguments given after the image name
+health() { $CLI exec "$PFX-$1" /opt/healthcheck.sh; }
+wait_health() { for _ in $(seq 1 60); do health "$1" && return 0; sleep 2; done; return 1; }
+url_of() { $CLI exec "$PFX-$1" cat /tmp/fsm-listen-url 2>/dev/null; }
+check_args() { # check_args NAME EXPECTED-URL RUN-ARGS... -- MANAGER-ARGS...
+    local name=$1 url=$2; shift 2
+    local run_args=()
+    while [ "$1" != -- ]; do run_args+=("$1"); shift; done
+    shift
+    run "$name" -v $DATA:/opt/fsm-data -v $GAME:/opt/factorio "${run_args[@]}" "$IMAGE" "$@"
+    wait_health "$name" && [ "$(url_of "$name")" = "$url" ]
+    check "healthcheck follows: ${run_args[*]} $*" $?
+    drop "$name"
+}
+# a second config file, a certificate for the TLS case
+$CLI run --rm -v $DATA:/opt/fsm-data --entrypoint sh "$IMAGE" \
+    -c 'jq ".server_port = \"8082\"" /opt/fsm-data/conf.json >/opt/fsm-data/other.json'
+CERTS=$(mktemp -d)
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost -keyout "$CERTS/key.pem" -out "$CERTS/cert.pem" 2>/dev/null
+chmod 755 "$CERTS"; chmod 644 "$CERTS"/*.pem
+
+check_args f http://127.0.0.1:8080/ -- --port 8080
+check_args g http://127.0.0.1:8081/ -e FSM_PORT=8083 -- --port=8081
+check_args h http://127.0.0.1:8082/ -- --conf /opt/fsm-data/other.json
+check_args i http://127.0.0.1:8082/ -- --conf=/opt/fsm-data/other.json
+check_args j http://127.0.0.2:80/ -- --host 127.0.0.2
+check_args k http://127.0.0.2:8080/ -e PUID=1234 -- --host=127.0.0.2 --port=8080
+check_args l https://127.0.0.1:8443/ -v "$CERTS:/certs:ro,z" -- --tls-cert /certs/cert.pem --tls-key=/certs/key.pem --port 8443
+rm -rf "$CERTS"
+
+# 7. unhealthy when the manager does not answer (stopped process: the port stays open)
+run m -v $DATA:/opt/fsm-data -v $GAME:/opt/factorio "$IMAGE" --port 8080
+wait_health m; check "healthy before the manager is stopped" $?
+$CLI kill --signal STOP $PFX-m >/dev/null
+health m; [ $? -ne 0 ]; check "healthcheck fails when the manager does not answer" $?
+$CLI kill --signal CONT $PFX-m >/dev/null
+wait_health m; check "healthy again once it answers" $?
+drop m
+
 echo; [ $FAILS -eq 0 ] && echo "smoke: all passed" || echo "smoke: $FAILS failed"
 exit $FAILS

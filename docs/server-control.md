@@ -16,6 +16,9 @@ Pick a save (the latest save is the default), the bind address and the port, the
   next time. With `--game-port-lock` the game always uses `factorio_port` and the UI cannot change it.
 * The game is started with `--mod-directory` set to the manager's mods directory.
 
+A start request while another start is in progress gets HTTP 409 (a running server: 423). If the Factorio process is
+not up after 4 seconds the request gets HTTP 202 and the start goes on.
+
 ## Autostart
 
 `autostart` (`--autostart true`, `FSM_AUTOSTART=true`) starts the game with the latest save when the manager boots, using the
@@ -35,6 +38,9 @@ with an error **without being stopped by a user**.
 
 *Stop* asks Factorio to save and exit. *Kill* ends the process immediately and can lose progress. On Windows, stop
 waits for the game to finish writing the save.
+
+When the manager itself is stopped (SIGTERM, Ctrl+C, SIGHUP; not on Windows services or a closed console window) it
+stops the game first and waits up to 50 seconds for it to save.
 
 ## RCON
 
